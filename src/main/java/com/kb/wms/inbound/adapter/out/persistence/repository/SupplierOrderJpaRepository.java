@@ -24,8 +24,6 @@ public interface SupplierOrderJpaRepository extends JpaRepository<SupplierOrderJ
 
     boolean existsBySupplierOrderNo(String supplierOrderNo);
 
-    long countBySupplierOrderNoStartingWith(String prefix);
-
     List<SupplierOrderJpaEntity> findByPurchaseOrderIdOrderBySupplierOrderIdAsc(Long purchaseOrderId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

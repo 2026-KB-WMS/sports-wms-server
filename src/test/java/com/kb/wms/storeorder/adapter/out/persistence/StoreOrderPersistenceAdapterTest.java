@@ -299,14 +299,6 @@ class StoreOrderPersistenceAdapterTest {
     // ---------- 번호 ----------
 
     @Test
-    @DisplayName("주문 번호 접두사로 시작하는 번호 개수를 센다")
-    void countByOrderNoPrefix() {
-        assertThat(storeOrderRepository.countByOrderNoPrefix("SO-20261001-")).isEqualTo(1L);
-        assertThat(storeOrderRepository.countByOrderNoPrefix("SO-2026100")).isEqualTo(3L);
-        assertThat(storeOrderRepository.countByOrderNoPrefix("SO-20261231-")).isZero();
-    }
-
-    @Test
     @DisplayName("주문 번호 존재 여부를 확인한다")
     void existsByOrderNo() {
         assertThat(storeOrderRepository.existsByOrderNo("SO-20261001-0001")).isTrue();

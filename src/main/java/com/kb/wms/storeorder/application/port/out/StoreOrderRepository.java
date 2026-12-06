@@ -38,9 +38,6 @@ public interface StoreOrderRepository {
 
     boolean existsByOrderNo(String orderNo);
 
-    /** 해당 접두사(예: SO-20261004-)로 시작하는 주문 번호 개수. 일련번호 채번에 쓴다. */
-    long countByOrderNoPrefix(String prefix);
-
     /** 지점의 발주 중 주어진 상태에 해당하는 것이 하나라도 있는지 확인한다. */
     boolean existsByStoreIdAndStatusIn(Long storeId, Collection<StoreOrderStatus> statuses);
 }

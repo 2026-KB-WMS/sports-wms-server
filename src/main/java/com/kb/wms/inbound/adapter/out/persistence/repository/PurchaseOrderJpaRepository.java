@@ -23,8 +23,6 @@ public interface PurchaseOrderJpaRepository extends JpaRepository<PurchaseOrderJ
 
     boolean existsByPurchaseOrderNo(String purchaseOrderNo);
 
-    long countByPurchaseOrderNoStartingWith(String prefix);
-
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select po from PurchaseOrderJpaEntity po where po.purchaseOrderId = :purchaseOrderId")
     Optional<PurchaseOrderJpaEntity> findByIdForUpdate(@Param("purchaseOrderId") Long purchaseOrderId);

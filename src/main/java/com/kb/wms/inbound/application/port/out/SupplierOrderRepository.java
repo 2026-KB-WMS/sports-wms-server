@@ -29,9 +29,6 @@ public interface SupplierOrderRepository {
 
     boolean existsBySupplierOrderNo(String supplierOrderNo);
 
-    /** 해당 접두어(예: SO-20261015-)로 시작하는 발주서 번호 개수. 일련번호 채번에 쓴다. */
-    long countBySupplierOrderNoPrefix(String prefix);
-
     /** 공급처에 진행 중인 발주서(ISSUED·PARTIALLY_RECEIVED)가 있는지. 공급처 비활성화 가드(SUPPLIER_IN_USE)에 쓴다. */
     boolean existsInProgressBySupplierId(Long supplierId);
 }

@@ -89,11 +89,6 @@ public class OutboundPersistenceAdapter implements OutboundRepository {
         return outboundJpaRepository.existsByOutboundNo(outboundNo);
     }
 
-    @Override
-    public long countByOutboundNoPrefix(String prefix) {
-        return outboundJpaRepository.countByOutboundNoStartingWith(prefix);
-    }
-
     private List<Outbound> toDomains(List<OutboundJpaEntity> entities) {
         return entities.stream().map(OutboundJpaEntity::toDomain).toList();
     }

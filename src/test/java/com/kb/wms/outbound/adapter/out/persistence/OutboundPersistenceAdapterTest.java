@@ -252,7 +252,7 @@ class OutboundPersistenceAdapterTest {
     }
 
     @Test
-    @DisplayName("출고 번호 중복 확인과 접두사별 채번 개수")
+    @DisplayName("출고 번호 존재 여부를 확인한다")
     void outboundNo() {
         outbound("OB-20261005-0001", orderId);
         outbound("OB-20261005-0002", orderId);
@@ -260,6 +260,5 @@ class OutboundPersistenceAdapterTest {
 
         assertThat(outboundRepository.existsByOutboundNo("OB-20261005-0001")).isTrue();
         assertThat(outboundRepository.existsByOutboundNo("OB-20261005-0009")).isFalse();
-        assertThat(outboundRepository.countByOutboundNoPrefix("OB-20261005-")).isEqualTo(2);
     }
 }

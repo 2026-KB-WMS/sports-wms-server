@@ -22,8 +22,6 @@ public interface OutboundJpaRepository extends JpaRepository<OutboundJpaEntity, 
 
     boolean existsByOutboundNo(String outboundNo);
 
-    long countByOutboundNoStartingWith(String prefix);
-
     /** 생성 순(출고 ID 오름차순) */
     List<OutboundJpaEntity> findByStoreOrderIdOrderByOutboundIdAsc(Long storeOrderId);
 

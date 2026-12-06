@@ -66,11 +66,6 @@ public class InboundPersistenceAdapter implements InboundRepository {
     }
 
     @Override
-    public long countByInboundNoPrefix(String prefix) {
-        return inboundJpaRepository.countByInboundNoStartingWith(prefix);
-    }
-
-    @Override
     public boolean existsInProgressByPurchaseOrderId(Long purchaseOrderId) {
         return inboundJpaRepository.existsInProgressByPurchaseOrderId(purchaseOrderId);
     }

@@ -23,8 +23,6 @@ public interface StoreOrderJpaRepository extends JpaRepository<StoreOrderJpaEnti
 
     boolean existsByOrderNo(String orderNo);
 
-    long countByOrderNoStartingWith(String prefix);
-
     boolean existsByStoreIdAndStatusIn(Long storeId, Collection<StoreOrderStatus> statuses);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

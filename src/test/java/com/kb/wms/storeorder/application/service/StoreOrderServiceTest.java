@@ -25,6 +25,8 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import com.kb.wms.common.documentno.DocumentNoIssuer;
+import com.kb.wms.common.documentno.DocumentNoType;
 import com.kb.wms.common.paging.PageResult;
 import com.kb.wms.common.paging.TestPages;
 import com.kb.wms.common.paging.SortDirection;
@@ -101,6 +103,9 @@ class StoreOrderServiceTest {
     @Mock
     private StatusHistoryUseCase statusHistoryUseCase;
 
+    @Mock
+    private DocumentNoIssuer documentNoIssuer;
+
     @InjectMocks
     private StoreOrderService storeOrderService;
 
@@ -155,7 +160,7 @@ class StoreOrderServiceTest {
     void registerStoreOrder_savesHeaderLinesAndHistory() {
         when(skuSupplyPricePort.getOrderableSupplyPrice(10L)).thenReturn(new BigDecimal("1500.00"));
         when(skuSupplyPricePort.getOrderableSupplyPrice(11L)).thenReturn(new BigDecimal("200.00"));
-        when(storeOrderRepository.countByOrderNoPrefix(any())).thenReturn(2L);
+        when(documentNoIssuer.issue(DocumentNoType.STORE_ORDER)).thenReturn("SO-20261201-0003");
         when(storeOrderRepository.save(any(StoreOrder.class))).thenReturn(savedOrder(77L));
 
         Long id = storeOrderService.registerStoreOrder(registerCommand(

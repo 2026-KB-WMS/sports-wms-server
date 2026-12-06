@@ -206,14 +206,10 @@ class PurchaseOrderPersistenceAdapterTest {
     }
 
     @Test
-    @DisplayName("발주 번호 존재 여부와 접두어 개수를 센다")
+    @DisplayName("발주 번호 존재 여부를 확인한다")
     void numberQueries() {
         assertThat(purchaseOrderRepository.existsByPurchaseOrderNo("PO-20261001-0001")).isTrue();
         assertThat(purchaseOrderRepository.existsByPurchaseOrderNo("PO-20261001-9999")).isFalse();
-
-        assertThat(purchaseOrderRepository.countByPurchaseOrderNoPrefix("PO-20261001-")).isEqualTo(2);
-        assertThat(purchaseOrderRepository.countByPurchaseOrderNoPrefix("PO-20261002-")).isEqualTo(1);
-        assertThat(purchaseOrderRepository.countByPurchaseOrderNoPrefix("PO-20261003-")).isZero();
     }
 
     @Test

@@ -171,7 +171,7 @@ class OutboundServiceIntegrationTest {
         OutboundCreateResult result = useCase.createOutbound(new OutboundCreateCommand(order, " 오전 출고 ", USER), HQ);
 
         assertThat(result.view().status()).isEqualTo(OutboundStatus.READY);
-        assertThat(result.view().outboundNo()).matches("OB-\\d{8}-0001");
+        assertThat(result.view().outboundNo()).matches("OB-\\d{8}-\\d{4}");
         assertThat(result.view().note()).isEqualTo("오전 출고");
         assertThat(result.view().storeName()).isEqualTo("강남점");
         assertThat(result.lineCount()).isEqualTo(2);
@@ -183,15 +183,21 @@ class OutboundServiceIntegrationTest {
     @DisplayName("출고 번호는 당일 일련번호로 증가한다")
     void createSequence() {
         List<Long> ids = allocate();
-        useCase.createOutbound(new OutboundCreateCommand(order, null, USER), HQ);
+        OutboundCreateResult firstResult = useCase.createOutbound(new OutboundCreateCommand(order, null, USER), HQ);
         // 첫 출고를 취소해 할당을 다시 묶을 수 있게 한다
-        Long first = useCase.searchOutbounds(emptyCondition(), OB_PAGE, HQ).items().get(0).outboundId();
-        useCase.cancel(new OutboundCancelCommand(first, "재작업", USER), HQ);
+        useCase.cancel(new OutboundCancelCommand(firstResult.view().outboundId(), "재작업", USER), HQ);
 
         OutboundCreateResult second = useCase.createOutbound(new OutboundCreateCommand(order, null, USER), HQ);
 
         assertThat(ids).hasSize(2);
-        assertThat(second.view().outboundNo()).endsWith("-0002");
+        assertThat(second.view().outboundNo()).isEqualTo(nextNo(firstResult.view().outboundNo()));
+    }
+
+    /** 같은 날 다음 번호. 다른 테스트가 커밋한 번호가 있을 수 있어 절대값이 아니라 앞 번호 + 1로 확인한다. */
+    private static String nextNo(String outboundNo) {
+        int dash = outboundNo.lastIndexOf('-');
+        return outboundNo.substring(0, dash + 1)
+                + String.format("%04d", Long.parseLong(outboundNo.substring(dash + 1)) + 1);
     }
 
     @Test
@@ -235,7 +241,7 @@ class OutboundServiceIntegrationTest {
         OutboundCreateResult second = useCase.createOutbound(new OutboundCreateCommand(order, null, USER), HQ);
 
         assertThat(second.items()).hasSize(1).allSatisfy(i -> assertThat(i.skuId()).isEqualTo(skuB));
-        assertThat(second.view().outboundNo()).endsWith("-0002");
+        assertThat(second.view().outboundNo()).isEqualTo(nextNo(first.view().outboundNo()));
     }
 
     @Test

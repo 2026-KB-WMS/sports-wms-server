@@ -57,11 +57,6 @@ public class PurchaseOrderPersistenceAdapter implements PurchaseOrderRepository 
     }
 
     @Override
-    public long countByPurchaseOrderNoPrefix(String prefix) {
-        return purchaseOrderJpaRepository.countByPurchaseOrderNoStartingWith(prefix);
-    }
-
-    @Override
     public List<PurchaseOrderLine> findLinesByPurchaseOrderIdForUpdate(Long purchaseOrderId) {
         return purchaseOrderLineJpaRepository.findByPurchaseOrderIdForUpdate(purchaseOrderId).stream()
                 .map(PurchaseOrderLineJpaEntity::toDomain)

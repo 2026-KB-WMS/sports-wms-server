@@ -1,9 +1,7 @@
 package com.kb.wms.storeorder.application.service;
 
 import java.math.BigDecimal;
-import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -13,6 +11,8 @@ import java.util.Set;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.kb.wms.common.documentno.DocumentNoIssuer;
+import com.kb.wms.common.documentno.DocumentNoType;
 import com.kb.wms.common.exception.BusinessException;
 import com.kb.wms.common.exception.ErrorCode;
 import com.kb.wms.common.paging.PageCondition;
@@ -68,8 +68,6 @@ import lombok.RequiredArgsConstructor;
 @Transactional(readOnly = true)
 public class StoreOrderService implements StoreOrderUseCase {
 
-    private static final String NO_PREFIX = "SO-";
-    private static final DateTimeFormatter NO_DATE_FORMAT = DateTimeFormatter.BASIC_ISO_DATE;
     private static final int NOTE_MAX_LENGTH = 1000;
     private static final int REASON_MAX_LENGTH = 500;
 
@@ -85,6 +83,7 @@ public class StoreOrderService implements StoreOrderUseCase {
     private final SkuSupplyPricePort skuSupplyPricePort;
     private final SkuAvailabilityPort skuAvailabilityPort;
     private final StatusHistoryUseCase statusHistoryUseCase;
+    private final DocumentNoIssuer documentNoIssuer;
 
     @Override
     @Transactional
@@ -101,7 +100,7 @@ public class StoreOrderService implements StoreOrderUseCase {
 
         LocalDateTime now = LocalDateTime.now();
         StoreOrder saved = storeOrderRepository.save(StoreOrder.register(
-                nextOrderNo(now.toLocalDate()), command.storeId(), now,
+                documentNoIssuer.issue(DocumentNoType.STORE_ORDER), command.storeId(), now,
                 command.requestedDeliveryAt(), command.note(), command.createdBy()));
 
         List<StoreOrderLine> lines = new ArrayList<>(command.lines().size());
@@ -556,16 +555,6 @@ public class StoreOrderService implements StoreOrderUseCase {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR,
                     "비고는 " + NOTE_MAX_LENGTH + "자 이하여야 합니다.");
         }
-    }
-
-    /**
-     * SO-YYYYMMDD-일련번호(4자리). 당일 발주 개수 + 1로 채번하며, 동시 등록으로 번호가 겹치면
-     * UNIQUE 제약이 409 DUPLICATE_STORE_ORDER_NO로 응답한다.
-     */
-    private String nextOrderNo(LocalDate today) {
-        String prefix = NO_PREFIX + today.format(NO_DATE_FORMAT) + "-";
-        long sequence = storeOrderRepository.countByOrderNoPrefix(prefix) + 1;
-        return prefix + String.format("%04d", sequence);
     }
 
     /** 반려·취소·보류 상태에서만 이력의 사유를 읽는다. 그 외 상태(재개 후 ASSIGNED 포함)는 null. */
