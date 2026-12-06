@@ -463,6 +463,59 @@ def s_4_13(env):
             'detail': '실패한 요청이 있는 종류: %s' % (failed or '없음')}
 
 
+def partial_close_rounds(env, rounds, extra_calls):
+    """할당만 끝난 발주(출고 없음)마다 부분 종결 3건과 extra_calls가 만든 요청을 동시에 호출하고, 끝난 뒤 상태를 모은다."""
+    sku = env.next_sku()
+    env.stock(sku, 1000)
+    before = env.sku_total(sku)['allocatedQuantity']
+    orders = []
+    for _ in range(rounds):
+        oid = env.store_order(sku, 1)
+        env.approve_assign(oid)
+        env.api.post('/allocations', {'storeOrderId': oid}, env.manager)
+        orders.append(oid)
+    total = Counter()
+    for oid in orders:
+        calls = [lambda oid=oid: env.client.request('PATCH', '/orders/%d/complete-partial' % oid,
+                                                    {'reason': 'S4 부분 종결'}, env.manager) for _ in range(3)]
+        calls += extra_calls(oid)
+        total.update(tally(fire(calls)))
+    final = Counter()
+    live_outbound = 0
+    wrong = 0
+    for oid in orders:
+        detail = env.api.get('/orders/%d/details' % oid, env.hq)
+        status = detail['status']
+        live = [o for o in detail['outbounds'] if o['status'] != 'CANCELED']
+        final[status] += 1
+        live_outbound += len(live)
+        # 종결·취소된 발주에 취소되지 않은 출고가 남으면 해제된 재고에 출고가 묶인 것이다.
+        if status in ('COMPLETED', 'CANCELED') and live:
+            wrong += 1
+    stock = env.sku_total(sku)
+    unexpected = {k: v for k, v in total.items() if k[0] in '05'}
+    # 이 시나리오의 할당 1건은 취소되지 않은 출고에 묶여 있을 때만 남아야 한다.
+    expected = before + live_outbound
+    ok = stock['allocatedQuantity'] == expected and wrong == 0 and not unexpected
+    return {'tally': dict(sorted(total.items())), 'ok': ok,
+            'detail': '최종 상태 %s, 취소되지 않은 출고 %d건, 재고 할당 %d (기대 %d), 종결·취소 발주에 남은 출고 %d, 5xx·연결 오류 %s'
+                      % (dict(final), live_outbound, stock['allocatedQuantity'], expected, wrong,
+                         unexpected or '없음')}
+
+
+def s_4_14(env):
+    """남은 할당을 해제하는 부분 종결과 같은 발주의 출고 생성을 동시에 호출 (--rounds 라운드)."""
+    return partial_close_rounds(env, env.args.rounds, lambda oid: [
+        (lambda oid=oid: env.client.request('POST', '/outbounds', {'storeOrderId': oid, 'note': 'S4'}, env.manager))
+        for _ in range(2)])
+
+
+def s_4_15(env):
+    """부분 종결과 같은 발주의 본사 취소를 동시에 호출 (--rounds 라운드)."""
+    return partial_close_rounds(env, env.args.rounds, lambda oid: [
+        (lambda oid=oid: env.client.request('PATCH', '/orders/%d/cancel' % oid, {'reason': 'S4 취소'}, env.hq))])
+
+
 SCENARIOS = [
     ('4-1', '서로 다른 발주 20건 동시 할당(가용 100, 수량 10씩)', s_4_1),
     ('4-2', '같은 발주 할당 20건', s_4_2),
@@ -477,6 +530,8 @@ SCENARIOS = [
     ('4-11', '발주 취소 vs 출고 피킹 시작', s_4_11),
     ('4-12', '같은 출고의 배송 시작·완료 중복 호출', s_4_12),
     ('4-13', '업무 번호 채번(입고·창고 발주·지점 발주·출고 동시 등록)', s_4_13),
+    ('4-14', '발주 부분 종결 vs 출고 생성', s_4_14),
+    ('4-15', '발주 부분 종결 vs 발주 취소', s_4_15),
 ]
 
 
@@ -487,7 +542,7 @@ def main():
     parser.add_argument('--admin-password', default=base.read_env('WMS_ADMIN_PASSWORD'))
     parser.add_argument('--db-container', default='wms-db', help='데드락 건수를 읽을 MySQL 컨테이너(빈 값이면 생략)')
     parser.add_argument('--only', default='', help='실행할 시나리오 번호(쉼표 구분). 예: 4-7,4-9')
-    parser.add_argument('--rounds', type=int, default=20, help='4-8, 4-9의 반복 라운드 수')
+    parser.add_argument('--rounds', type=int, default=20, help='4-8, 4-9, 4-14, 4-15의 반복 라운드 수')
     parser.add_argument('--repeat', type=int, default=1, help='시나리오 전체 반복 횟수')
     parser.add_argument('--lot-start', type=int, default=int(time.time()) % 100000 * 1000,
                         help='로트 번호 시작값(같은 DB에서 다시 실행해도 겹치지 않게 시각에서 만든다)')
