@@ -99,8 +99,8 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(PessimisticLockingFailureException.class)
     public ResponseEntity<ErrorResponse> handleLockFailure(PessimisticLockingFailureException e) {
         log.warn("Pessimistic locking failure: {}", e.getMessage());
-        return ResponseEntity.status(ErrorCode.CONFLICT.getStatus())
-                .body(ErrorResponse.of(ErrorCode.CONFLICT, LOCK_CONFLICT_MESSAGE));
+        return ResponseEntity.status(ErrorCode.LOCK_CONFLICT.getStatus())
+                .body(ErrorResponse.of(ErrorCode.LOCK_CONFLICT, LOCK_CONFLICT_MESSAGE));
     }
 
     @ExceptionHandler(NoResourceFoundException.class)

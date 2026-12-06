@@ -5,7 +5,7 @@
 ## 구조
 
 ```
-ErrorCode (공통 6종, HTTP 상태 결정)
+ErrorCode (공통 7종, HTTP 상태 결정)
    ▲ 가진다
 DomainErrorCode (인터페이스) ← ProductErrorCode, WarehouseErrorCode ... (도메인별 enum)
    ▲ 받는다
