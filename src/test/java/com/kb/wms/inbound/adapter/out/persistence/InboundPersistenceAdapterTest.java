@@ -309,14 +309,10 @@ class InboundPersistenceAdapterTest {
     }
 
     @Test
-    @DisplayName("입고 번호 존재 여부와 접두어 개수를 센다")
+    @DisplayName("입고 번호 존재 여부를 확인한다")
     void numberQueries() {
         assertThat(inboundRepository.existsByInboundNo("IB-IBP-0001")).isTrue();
         assertThat(inboundRepository.existsByInboundNo("IB-IBP-9999")).isFalse();
-
-        assertThat(inboundRepository.countByInboundNoPrefix("IB-IBP-")).isEqualTo(4);
-        assertThat(inboundRepository.countByInboundNoPrefix("IB-IBP-000")).isEqualTo(4);
-        assertThat(inboundRepository.countByInboundNoPrefix("IB-NONE-")).isZero();
     }
 
     @Test

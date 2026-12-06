@@ -58,11 +58,6 @@ public class SupplierOrderPersistenceAdapter implements SupplierOrderRepository 
     }
 
     @Override
-    public long countBySupplierOrderNoPrefix(String prefix) {
-        return supplierOrderJpaRepository.countBySupplierOrderNoStartingWith(prefix);
-    }
-
-    @Override
     public boolean existsInProgressBySupplierId(Long supplierId) {
         return supplierOrderJpaRepository.existsInProgressBySupplierId(supplierId);
     }

@@ -4,9 +4,9 @@
 
 | 리포지토리 | 엔티티 | 직접 정의한 메서드 |
 |---|---|---|
-| `InboundJpaRepository` | `InboundJpaEntity` | `existsByInboundNo`, `countByInboundNoStartingWith`, `findByIdForUpdate`, `existsInProgressByPurchaseOrderId`, `existsInProgressBySupplierOrderId`, `existsNotCanceledByPurchaseOrderId`, `search`, `findView`, `findAssignableSections`, `findDefectSections` |
+| `InboundJpaRepository` | `InboundJpaEntity` | `existsByInboundNo`, `findByIdForUpdate`, `existsInProgressByPurchaseOrderId`, `existsInProgressBySupplierOrderId`, `existsNotCanceledByPurchaseOrderId`, `search`, `findView`, `findAssignableSections`, `findDefectSections` |
 | `InboundLineJpaRepository` | `InboundLineJpaEntity` | `findByInboundIdOrderByInboundLineIdAsc`, `deleteByInboundId`, `findLineViews` |
-| `PurchaseOrderJpaRepository` | `PurchaseOrderJpaEntity` | `existsByPurchaseOrderNo`, `countByPurchaseOrderNoStartingWith`, `findByIdForUpdate`, `search`, `findView` |
+| `PurchaseOrderJpaRepository` | `PurchaseOrderJpaEntity` | `existsByPurchaseOrderNo`, `findByIdForUpdate`, `search`, `findView` |
 | `PurchaseOrderLineJpaRepository` | `PurchaseOrderLineJpaEntity` | `findByPurchaseOrderIdOrderByPurchaseOrderLineIdAsc`, `findByPurchaseOrderIdForUpdate`, `findLineViews` |
 | `SupplierJpaRepository` | `SupplierJpaEntity` | `existsBySupplierCode`, `search` |
 

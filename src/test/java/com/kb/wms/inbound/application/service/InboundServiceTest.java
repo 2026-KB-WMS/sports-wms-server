@@ -26,6 +26,8 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import com.kb.wms.common.documentno.DocumentNoIssuer;
+import com.kb.wms.common.documentno.DocumentNoType;
 import com.kb.wms.common.paging.TestPages;
 import com.kb.wms.common.paging.SortDirection;
 import com.kb.wms.common.paging.PageCondition;
@@ -84,6 +86,9 @@ class InboundServiceTest {
 
     @Mock
     private StatusHistoryUseCase statusHistoryUseCase;
+
+    @Mock
+    private DocumentNoIssuer documentNoIssuer;
 
     @InjectMocks
     private InboundService inboundService;
@@ -169,7 +174,7 @@ class InboundServiceTest {
     void register_success() {
         givenRegisterTarget(SupplierOrderStatus.ISSUED);
         when(inboundRepository.existsInProgressBySupplierOrderId(8L)).thenReturn(false);
-        when(inboundRepository.countByInboundNoPrefix(any())).thenReturn(2L);
+        when(documentNoIssuer.issue(DocumentNoType.INBOUND)).thenReturn("IB-20261201-0003");
         stubSaveAssigningId(7L);
         LocalDateTime arrivedAt = LocalDateTime.now().minusHours(1);
 
@@ -185,8 +190,7 @@ class InboundServiceTest {
         assertThat(saved.getWarehouseId()).isEqualTo(1L);
         assertThat(saved.getArrivedAt()).isEqualTo(arrivedAt);
         assertThat(saved.getNote()).isEqualTo("1차 입고");
-        assertThat(saved.getInboundNo())
-                .isEqualTo("IB-" + LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE) + "-0003");
+        assertThat(saved.getInboundNo()).isEqualTo("IB-20261201-0003");
         verify(statusHistoryUseCase).record(
                 InboundHistoryEntityType.INBOUND.name(), 7L, null, "ARRIVED", null, 5L);
     }
@@ -196,7 +200,7 @@ class InboundServiceTest {
     void register_defaultArrivedAt() {
         givenRegisterTarget(SupplierOrderStatus.PARTIALLY_RECEIVED);
         when(inboundRepository.existsInProgressBySupplierOrderId(8L)).thenReturn(false);
-        when(inboundRepository.countByInboundNoPrefix(any())).thenReturn(0L);
+        when(documentNoIssuer.issue(DocumentNoType.INBOUND)).thenReturn("IB-20261201-0001");
         stubSaveAssigningId(7L);
         LocalDateTime before = LocalDateTime.now();
 

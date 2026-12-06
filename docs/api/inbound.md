@@ -20,7 +20,7 @@
   - 404는 도메인 코드를 쓴다: `INBOUND_NOT_FOUND`(입고), `PURCHASE_ORDER_NOT_FOUND`(발주), `SECTION_NOT_FOUND`(구역). 발주 항목이 없을 때만 일반 `NOT_FOUND`다.
   - 목록 필터의 존재하지 않는 값(발주 목록의 `warehouseId`·`supplierId`, 입고 목록의 `warehouseId`·`purchaseOrderId`)은 도메인 전용 404(`WAREHOUSE_NOT_FOUND`·`SUPPLIER_NOT_FOUND`·`PURCHASE_ORDER_NOT_FOUND`)다(#213). 담당 창고 범위 검사(403)가 먼저다. 공급처 목록에는 대상 ID 필터가 없다.
   - 응답의 `receivedByName`(목록·단건·검수 항목·등록)은 처리자(`receivedBy`)의 이름이다. 사용자 테이블을 ID로 조인해 채우며, 검수 전·취소처럼 처리자가 없으면 `null`이다. 발주의 `createdByName`(목록·단건)도 같은 방식이다. 입고 취소 사유(필수, 500자 이하)는 `StatusHistory`(`entity_type` `INBOUND`)에 저장하고, 입고 단건 응답과 취소 응답의 `cancelReason`은 이 이력에서 읽는다.
-  - 입고 번호는 `IB-yyyyMMdd-NNNN`(일자별 일련번호)로 구현했다.
+  - 입고 번호는 `IB-yyyyMMdd-NNNN`(일자별 일련번호)로 구현했다. 번호표 행을 잠그고 올려 채번한다(ADR-034).
   - 명세에 없이 서비스에 넣은 규칙: 같은 입고 안에서 (발주 항목, 로트) 중복은 400, 입고 완료 시 발주가 `CONFIRMED`가 아니거나 발주 항목별 입고 수량이 남은 수량을 넘으면 409 `CONFLICT`.
   - 확정 필요(미결): 발주 수량 초과 입고 허용 여부(현재 거절), 하위 구역이 있는 상위 구역에도 적치할 수 있는지, 취소된 입고를 다시 여는 방법(현재는 새 입고 등록), 같은 발주에 진행 중 입고를 여러 건 허용할지(현재 발주당 1건. #266에서 공급처 발주서당 1건으로 바꾸며 다른 발주서의 입고는 병렬, ADR-030).
 
@@ -241,7 +241,7 @@
 - Body: `purchaseOrderId`(필수, `CONFIRMED` 발주), `arrivedAt`(선택, ISO-8601, 현재 이전. 생략하면 요청 시각), `note`(선택, ≤1000)
 - 201. 응답: `inboundId, inboundNo, purchaseOrderId, purchaseOrderNo, warehouseId, warehouseName, status=ARRIVED, arrivedAt, receivedAt(null), receivedBy(null), receivedByName(null), note, createdAt`
 - 에러: 400(`purchaseOrderId` 누락, `arrivedAt` 미래, 길이 초과), 403(비담당 창고), 404 `PURCHASE_ORDER_NOT_FOUND`, 409 `CONFLICT`(발주가 `CONFIRMED`가 아님: 확정 전·취소·완료), 409 `INBOUND_IN_PROGRESS`(같은 발주에 `ARRIVED`·`INSPECTING` 입고가 있음)
-- 규칙: 입고 번호는 서버가 생성(`IB-yyyyMMdd-NNNN`, UNIQUE, 충돌 시 409 `DUPLICATE_INBOUND_NO`). 발주 행을 잠가 같은 발주에 대한 동시 등록·발주 취소가 어긋나지 않게 한다. 검수 항목과 재고 반영은 이 단계에서 하지 않는다.
+- 규칙: 입고 번호는 서버가 생성(`IB-yyyyMMdd-NNNN`, UNIQUE. 번호표 행을 잠그고 올려 채번하므로([ADR-034](../adr/034-document-no-sequence.md)) 동시 등록에도 겹치지 않고, 유니크 제약은 안전망으로 409 `DUPLICATE_INBOUND_NO`를 응답한다). 발주 행을 잠가 같은 발주에 대한 동시 등록·발주 취소가 어긋나지 않게 한다. 검수 항목과 재고 반영은 이 단계에서 하지 않는다.
 
 ### GET /inbounds (P1)
 

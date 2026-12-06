@@ -41,7 +41,4 @@ public interface OutboundRepository {
     boolean existsNotCanceledByStoreOrderId(Long storeOrderId);
 
     boolean existsByOutboundNo(String outboundNo);
-
-    /** 해당 접두사(예: OB-20261005-)로 시작하는 출고 번호 개수. 일련번호 채번에 쓴다. */
-    long countByOutboundNoPrefix(String prefix);
 }

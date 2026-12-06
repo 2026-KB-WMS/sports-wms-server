@@ -1,9 +1,7 @@
 package com.kb.wms.inbound.application.service;
 
 import java.math.BigDecimal;
-import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -17,6 +15,8 @@ import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.kb.wms.common.documentno.DocumentNoIssuer;
+import com.kb.wms.common.documentno.DocumentNoType;
 import com.kb.wms.common.exception.BusinessException;
 import com.kb.wms.common.exception.ErrorCode;
 import com.kb.wms.common.paging.PageCondition;
@@ -69,9 +69,6 @@ import lombok.RequiredArgsConstructor;
 @Transactional(readOnly = true)
 public class PurchaseOrderService implements PurchaseOrderUseCase {
 
-    private static final String NO_PREFIX = "PO-";
-    private static final String SUPPLIER_ORDER_NO_PREFIX = "SO-";
-    private static final DateTimeFormatter NO_DATE_FORMAT = DateTimeFormatter.BASIC_ISO_DATE;
     private static final int NOTE_MAX_LENGTH = 1000;
     private static final int CANCEL_REASON_MAX_LENGTH = 500;
     private static final int REASON_MAX_LENGTH = 500;
@@ -86,6 +83,7 @@ public class PurchaseOrderService implements PurchaseOrderUseCase {
     private final WarehouseAvailabilityPort warehouseAvailabilityPort;
     private final SkuPurchasePricePort skuPurchasePricePort;
     private final StatusHistoryUseCase statusHistoryUseCase;
+    private final DocumentNoIssuer documentNoIssuer;
 
     @Override
     @Transactional
@@ -101,7 +99,7 @@ public class PurchaseOrderService implements PurchaseOrderUseCase {
                 .toList();
 
         PurchaseOrder saved = purchaseOrderRepository.save(PurchaseOrder.register(
-                nextPurchaseOrderNo(LocalDate.now()), command.warehouseId(),
+                documentNoIssuer.issue(DocumentNoType.PURCHASE_ORDER), command.warehouseId(),
                 command.expectedAt(), command.note(), command.createdBy()));
 
         List<PurchaseOrderLine> lines = new ArrayList<>(command.lines().size());
@@ -198,13 +196,10 @@ public class PurchaseOrderService implements PurchaseOrderUseCase {
             bySupplier.computeIfAbsent(supplierId, id -> new ArrayList<>()).add(line);
         }
 
-        String prefix = SUPPLIER_ORDER_NO_PREFIX + LocalDate.now().format(NO_DATE_FORMAT) + "-";
-        long sequence = supplierOrderRepository.countBySupplierOrderNoPrefix(prefix);
         List<PurchaseOrderLine> attached = new ArrayList<>(lines.size());
         for (Map.Entry<Long, List<PurchaseOrderLine>> entry : bySupplier.entrySet()) {
-            sequence++;
             SupplierOrder supplierOrder = supplierOrderRepository.save(SupplierOrder.issue(
-                    prefix + String.format("%04d", sequence), purchaseOrderId, entry.getKey()));
+                    documentNoIssuer.issue(DocumentNoType.SUPPLIER_ORDER), purchaseOrderId, entry.getKey()));
             for (PurchaseOrderLine line : entry.getValue()) {
                 line.attachToSupplierOrder(supplierOrder.getSupplierOrderId());
                 attached.add(line);
@@ -442,16 +437,6 @@ public class PurchaseOrderService implements PurchaseOrderUseCase {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR,
                     "비고는 " + NOTE_MAX_LENGTH + "자 이하여야 합니다.");
         }
-    }
-
-    /**
-     * PO-YYYYMMDD-일련번호(4자리). 당일 발주 개수 + 1로 채번하며, 동시 등록으로 번호가 겹치면
-     * UNIQUE 제약이 409 DUPLICATE_PURCHASE_ORDER_NO로 응답한다.
-     */
-    private String nextPurchaseOrderNo(LocalDate today) {
-        String prefix = NO_PREFIX + today.format(NO_DATE_FORMAT) + "-";
-        long sequence = purchaseOrderRepository.countByPurchaseOrderNoPrefix(prefix) + 1;
-        return prefix + String.format("%04d", sequence);
     }
 
     private static BusinessException notFound() {

@@ -27,6 +27,8 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import com.kb.wms.common.documentno.DocumentNoIssuer;
+import com.kb.wms.common.documentno.DocumentNoType;
 import com.kb.wms.common.paging.TestPages;
 import com.kb.wms.common.paging.SortDirection;
 import com.kb.wms.common.paging.PageCondition;
@@ -109,6 +111,9 @@ class PurchaseOrderServiceTest {
 
     @Mock
     private StatusHistoryUseCase statusHistoryUseCase;
+
+    @Mock
+    private DocumentNoIssuer documentNoIssuer;
 
     @InjectMocks
     private PurchaseOrderService purchaseOrderService;
@@ -217,7 +222,7 @@ class PurchaseOrderServiceTest {
         LocalDateTime expectedAt = LocalDateTime.now().plusDays(3);
         when(skuPurchasePricePort.getPurchasablePrice(1L)).thenReturn(BigDecimal.valueOf(60000));
         when(skuPurchasePricePort.getPurchasablePrice(2L)).thenReturn(BigDecimal.valueOf(5000));
-        when(purchaseOrderRepository.countByPurchaseOrderNoPrefix(anyString())).thenReturn(2L);
+        when(documentNoIssuer.issue(DocumentNoType.PURCHASE_ORDER)).thenReturn("PO-20261201-0003");
         stubSaveAssigningId(4L);
 
         Long id = purchaseOrderService.registerPurchaseOrder(
@@ -261,7 +266,7 @@ class PurchaseOrderServiceTest {
     @DisplayName("입고 예정 일시와 비고 없이도 등록할 수 있고 당일 첫 발주 번호는 0001이다")
     void register_withoutOptionalFields() {
         when(skuPurchasePricePort.getPurchasablePrice(1L)).thenReturn(BigDecimal.valueOf(60000));
-        when(purchaseOrderRepository.countByPurchaseOrderNoPrefix(anyString())).thenReturn(0L);
+        when(documentNoIssuer.issue(DocumentNoType.PURCHASE_ORDER)).thenReturn("PO-20261201-0001");
         stubSaveAssigningId(4L);
 
         purchaseOrderService.registerPurchaseOrder(registerCommand(null, null, line(1L, 1)), HQ);
@@ -391,7 +396,7 @@ class PurchaseOrderServiceTest {
         when(supplierRepository.findById(7L)).thenReturn(Optional.of(activeSupplier()));
         when(skuSupplierRepository.findBySkuIdIn(any())).thenReturn(
                 List.of(mapping(1L, 3L), mapping(2L, 3L), mapping(3L, 7L)));
-        when(supplierOrderRepository.countBySupplierOrderNoPrefix(anyString())).thenReturn(1L);
+        when(documentNoIssuer.issue(DocumentNoType.SUPPLIER_ORDER)).thenReturn("SO-20261201-0002", "SO-20261201-0003");
         stubConfirmSaves();
 
         PurchaseOrderConfirmResult result = purchaseOrderService.confirmPurchaseOrder(4L,
@@ -438,7 +443,7 @@ class PurchaseOrderServiceTest {
         givenRequestedOrder(requestedLine(11L, 1L, 3L), requestedLine(12L, 2L, null));
         when(supplierRepository.findById(3L)).thenReturn(Optional.of(activeSupplier()));
         when(skuSupplierRepository.findBySkuIdIn(any())).thenReturn(List.of(mapping(1L, 3L), mapping(2L, 3L)));
-        when(supplierOrderRepository.countBySupplierOrderNoPrefix(anyString())).thenReturn(0L);
+        when(documentNoIssuer.issue(DocumentNoType.SUPPLIER_ORDER)).thenReturn("SO-20261201-0001");
         stubConfirmSaves();
 
         purchaseOrderService.confirmPurchaseOrder(4L, new PurchaseOrderConfirmCommand(

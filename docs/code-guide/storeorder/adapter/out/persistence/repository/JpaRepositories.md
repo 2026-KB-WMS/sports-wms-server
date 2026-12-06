@@ -4,7 +4,7 @@
 
 | 리포지토리 | 엔티티 | 직접 정의한 메서드 |
 |---|---|---|
-| `StoreOrderJpaRepository` | `StoreOrderJpaEntity` | `existsByOrderNo`, `countByOrderNoStartingWith`, `existsByStoreIdAndStatusIn`, `findByIdForUpdate`, `search`, `findView` |
+| `StoreOrderJpaRepository` | `StoreOrderJpaEntity` | `existsByOrderNo`, `existsByStoreIdAndStatusIn`, `findByIdForUpdate`, `search`, `findView` |
 | `StoreOrderLineJpaRepository` | `StoreOrderLineJpaEntity` | `findByStoreOrderIdOrderByStoreOrderLineIdAsc`, `findByStoreOrderIdForUpdate`, `findByIdsForUpdate`, `findLineViews` |
 
 ## 주요 쿼리

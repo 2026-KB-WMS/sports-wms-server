@@ -1,13 +1,13 @@
 package com.kb.wms.inbound.application.service;
 
-import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.List;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.kb.wms.common.documentno.DocumentNoIssuer;
+import com.kb.wms.common.documentno.DocumentNoType;
 import com.kb.wms.common.exception.BusinessException;
 import com.kb.wms.common.exception.ErrorCode;
 import com.kb.wms.common.paging.PageCondition;
@@ -50,8 +50,6 @@ import lombok.RequiredArgsConstructor;
 @Transactional(readOnly = true)
 public class InboundService implements InboundUseCase {
 
-    private static final String NO_PREFIX = "IB-";
-    private static final DateTimeFormatter NO_DATE_FORMAT = DateTimeFormatter.BASIC_ISO_DATE;
     private static final int NOTE_MAX_LENGTH = 1000;
     private static final int CANCEL_REASON_MAX_LENGTH = 500;
 
@@ -61,6 +59,7 @@ public class InboundService implements InboundUseCase {
     private final SupplierOrderRepository supplierOrderRepository;
     private final WarehouseAvailabilityPort warehouseAvailabilityPort;
     private final StatusHistoryUseCase statusHistoryUseCase;
+    private final DocumentNoIssuer documentNoIssuer;
 
     /**
      * 진행 중인 공급처 발주서에 대해 ARRIVED 입고를 등록한다. 입고 대상 창고는 발주서가 속한 요청의 창고를 따른다.
@@ -103,7 +102,7 @@ public class InboundService implements InboundUseCase {
         }
 
         Inbound saved = inboundRepository.save(Inbound.register(
-                nextInboundNo(LocalDate.now()), purchaseOrder.getPurchaseOrderId(), supplierOrder.getSupplierOrderId(),
+                documentNoIssuer.issue(DocumentNoType.INBOUND), purchaseOrder.getPurchaseOrderId(), supplierOrder.getSupplierOrderId(),
                 purchaseOrder.getWarehouseId(),
                 command.arrivedAt() == null ? now : command.arrivedAt(), command.note()));
         statusHistoryUseCase.record(InboundHistoryEntityType.INBOUND.name(), saved.getInboundId(),
@@ -207,16 +206,6 @@ public class InboundService implements InboundUseCase {
         Inbound inbound = findOrThrow(inboundId);
         actor.requireWarehouseAccess(inbound.getWarehouseId());
         return inboundQueryRepository.findDefectSections(inbound.getWarehouseId(), condition);
-    }
-
-    /**
-     * IB-YYYYMMDD-일련번호(4자리). 당일 입고 개수 + 1로 채번하며, 동시 등록으로 번호가 겹치면
-     * UNIQUE 제약이 409 DUPLICATE_INBOUND_NO로 응답한다.
-     */
-    private String nextInboundNo(LocalDate today) {
-        String prefix = NO_PREFIX + today.format(NO_DATE_FORMAT) + "-";
-        long sequence = inboundRepository.countByInboundNoPrefix(prefix) + 1;
-        return prefix + String.format("%04d", sequence);
     }
 
     private static void validateSectionCondition(SectionCandidateCondition condition) {

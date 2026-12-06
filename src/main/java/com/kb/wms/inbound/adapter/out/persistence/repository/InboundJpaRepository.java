@@ -25,8 +25,6 @@ public interface InboundJpaRepository extends JpaRepository<InboundJpaEntity, Lo
 
     boolean existsByInboundNo(String inboundNo);
 
-    long countByInboundNoStartingWith(String prefix);
-
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select i from InboundJpaEntity i where i.inboundId = :inboundId")
     Optional<InboundJpaEntity> findByIdForUpdate(@Param("inboundId") Long inboundId);

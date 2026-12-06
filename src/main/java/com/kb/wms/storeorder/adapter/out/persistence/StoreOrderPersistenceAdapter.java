@@ -79,11 +79,6 @@ public class StoreOrderPersistenceAdapter implements StoreOrderRepository {
     }
 
     @Override
-    public long countByOrderNoPrefix(String prefix) {
-        return storeOrderJpaRepository.countByOrderNoStartingWith(prefix);
-    }
-
-    @Override
     public boolean existsByStoreIdAndStatusIn(Long storeId, Collection<StoreOrderStatus> statuses) {
         return storeOrderJpaRepository.existsByStoreIdAndStatusIn(storeId, statuses);
     }

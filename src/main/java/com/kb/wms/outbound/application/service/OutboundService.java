@@ -1,7 +1,5 @@
 package com.kb.wms.outbound.application.service;
 
-import java.time.LocalDate;
-import java.time.format.DateTimeFormatter;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
@@ -11,6 +9,8 @@ import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.kb.wms.common.documentno.DocumentNoIssuer;
+import com.kb.wms.common.documentno.DocumentNoType;
 import com.kb.wms.common.exception.BusinessException;
 import com.kb.wms.common.exception.ErrorCode;
 import com.kb.wms.common.paging.PageCondition;
@@ -58,14 +58,13 @@ public class OutboundService implements OutboundUseCase {
     static final int NOTE_MAX_LENGTH = 500;
     static final int REASON_MAX_LENGTH = 500;
 
-    private static final String NO_PREFIX = "OB-";
-    private static final DateTimeFormatter NO_DATE_FORMAT = DateTimeFormatter.BASIC_ISO_DATE;
 
     private final OutboundRepository outboundRepository;
     private final StockAllocationRepository stockAllocationRepository;
     private final OutboundQueryRepository outboundQueryRepository;
     private final StoreOrderPort storeOrderPort;
     private final StatusHistoryUseCase statusHistoryUseCase;
+    private final DocumentNoIssuer documentNoIssuer;
 
     @Override
     @Transactional
@@ -94,7 +93,7 @@ public class OutboundService implements OutboundUseCase {
         }
 
         Outbound outbound = outboundRepository.save(
-                Outbound.create(nextOutboundNo(LocalDate.now()), order.storeOrderId(), note));
+                Outbound.create(documentNoIssuer.issue(DocumentNoType.OUTBOUND), order.storeOrderId(), note));
         outboundRepository.saveLines(allocations.stream()
                 .map(a -> OutboundLine.create(outbound.getOutboundId(), a.getAllocationId()))
                 .toList());
@@ -240,16 +239,6 @@ public class OutboundService implements OutboundUseCase {
     private OutboundView findViewOrThrow(Long outboundId) {
         return outboundQueryRepository.findOutboundView(outboundId)
                 .orElseThrow(() -> new BusinessException(OutboundErrorCode.OUTBOUND_NOT_FOUND));
-    }
-
-    /**
-     * OB-YYYYMMDD-일련번호(4자리). 당일 출고 개수 + 1로 채번하며, 동시 생성으로 번호가 겹치면
-     * UNIQUE 제약이 409 DUPLICATE_OUTBOUND_NO로 응답한다.
-     */
-    private String nextOutboundNo(LocalDate today) {
-        String prefix = NO_PREFIX + today.format(NO_DATE_FORMAT) + "-";
-        long sequence = outboundRepository.countByOutboundNoPrefix(prefix) + 1;
-        return prefix + String.format("%04d", sequence);
     }
 
     private void requireUser(Long userId) {

@@ -28,9 +28,6 @@ public interface InboundRepository {
 
     boolean existsByInboundNo(String inboundNo);
 
-    /** 해당 접두어(예: IB-20261002-)로 시작하는 입고 번호 개수. 일련번호 채번에 쓴다. */
-    long countByInboundNoPrefix(String prefix);
-
     /** 발주에 완료되지 않은(ARRIVED·INSPECTING) 입고가 있는지. 새 입고 등록 가능 여부(INBOUND_IN_PROGRESS) 판단 기준이다. */
     boolean existsInProgressByPurchaseOrderId(Long purchaseOrderId);
 

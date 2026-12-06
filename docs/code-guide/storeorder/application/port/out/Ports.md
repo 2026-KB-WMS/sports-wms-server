@@ -16,7 +16,7 @@
 | `findByIdForUpdate(id)` | 비관적 락. 승인·반려·취소·배정 등 상태를 확인하고 바꾸는 흐름. 동시 처리 중 하나만 성공 |
 | `findLinesByStoreOrderIdForUpdate(id)` | 항목 락 조회 (ID 오름차순). 취소·반려에서 항목 상태를 바꿀 때 |
 | `findLinesByIdsForUpdate(ids)` | 항목을 ID로 락 조회. 출고 연동에서 수량을 바꿀 때. 빈 컬렉션이면 빈 목록 |
-| `existsByOrderNo`, `countByOrderNoPrefix(prefix)` | 주문 번호 채번 (`SO-YYYYMMDD-`) |
+| `existsByOrderNo(no)` | 주문 번호 존재 여부 |
 | `existsByStoreIdAndStatusIn(storeId, statuses)` | 지점의 발주 중 해당 상태가 있는지 (지점 비활성화 가드) |
 
 ### StoreOrderQueryRepository

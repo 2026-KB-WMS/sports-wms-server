@@ -39,7 +39,7 @@
 
 ## 입고 번호 채번
 
-`IB-YYYYMMDD-NNNN`. `당일 접두어로 시작하는 입고 개수 + 1`이다. 동시 등록으로 번호가 겹치면 유니크 제약이 409 `DUPLICATE_INBOUND_NO`로 응답한다.
+`IB-YYYYMMDD-NNNN`. `DocumentNoIssuer.issue(INBOUND)`가 번호표 행을 잠그고 올려 발급한다([ADR-034](../../../../adr/034-document-no-sequence.md)). 저장 직전에 받아 잠금 시간을 줄이고, 유니크 제약은 안전망으로 남는다(`DUPLICATE_INBOUND_NO`).
 
 ## getInbounds 규칙
 

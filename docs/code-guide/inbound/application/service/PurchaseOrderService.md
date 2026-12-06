@@ -65,4 +65,4 @@
 
 ## 발주 번호 채번
 
-`PO-YYYYMMDD-NNNN`. 당일 접두어 개수 + 1. 번호가 겹치면 유니크 제약이 409 `DUPLICATE_PURCHASE_ORDER_NO`로 응답한다.
+`PO-YYYYMMDD-NNNN`. `DocumentNoIssuer.issue(PURCHASE_ORDER)`가 번호표 행을 잠그고 올려 발급한다([ADR-034](../../../../adr/034-document-no-sequence.md)). 확정 때 만드는 공급처 발주서 번호(`SO-`)도 같은 방식(`SUPPLIER_ORDER`)으로, 공급처마다 한 번씩 받는다. 유니크 제약은 안전망으로 남는다.
