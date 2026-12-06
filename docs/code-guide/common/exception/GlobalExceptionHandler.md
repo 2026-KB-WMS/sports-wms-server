@@ -14,7 +14,7 @@
 | `MissingServletRequestParameterException` | 400 | 필수 쿼리 파라미터 누락 |
 | `HttpMessageNotReadableException` | 400 | 바디가 없거나 JSON 형식·타입(잘못된 enum 값 포함)이 틀림 |
 | `DataIntegrityViolationException` | 409 | 아래 참고 |
-| `PessimisticLockingFailureException` | 409 `CONFLICT` | 잠금 대기 초과·교착. 재시도하면 성공할 수 있다 |
+| `PessimisticLockingFailureException` | 409 `LOCK_CONFLICT` | 잠금 대기 초과·교착. 같은 요청을 그대로 재시도하면 성공할 수 있다([ADR-035](../../../adr/035-lock-conflict-error-code.md)) |
 | `NoResourceFoundException` | 404 `NOT_FOUND` | 존재하지 않는 경로 |
 | `Exception` | 500 `INTERNAL_ERROR` | 그 밖의 모든 예외. 스택 트레이스는 로그에만 남긴다 |
 

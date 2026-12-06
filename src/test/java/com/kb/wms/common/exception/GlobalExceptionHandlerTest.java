@@ -58,13 +58,13 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
-    @DisplayName("잠금 획득 실패(대기 시간 초과·교착)는 409 CONFLICT로 응답한다")
-    void lockFailure_returnsConflict() {
+    @DisplayName("잠금 획득 실패(대기 시간 초과·교착)는 409 LOCK_CONFLICT로 응답한다")
+    void lockFailure_returnsLockConflict() {
         ResponseEntity<ErrorResponse> response = handler.handleLockFailure(
                 new CannotAcquireLockException("Lock wait timeout exceeded"));
 
         assertThat(response.getStatusCode().value()).isEqualTo(409);
-        assertThat(response.getBody().errorCode()).isEqualTo("CONFLICT");
+        assertThat(response.getBody().errorCode()).isEqualTo("LOCK_CONFLICT");
     }
 
     private static DataIntegrityViolationException violation(String causeMessage) {
