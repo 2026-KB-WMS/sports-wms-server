@@ -16,7 +16,7 @@
 | `findByStoreOrderIdAndStatusForUpdate(id, status)` | 해당 상태 출고를 잠그고 조회. 발주 취소 때 READY 출고 일괄 취소 |
 | `existsByStoreOrderIdAndStatusIn(id, statuses)` | 해당 상태 출고가 있는지 |
 | `existsNotCanceledByStoreOrderId(id)` | 취소되지 않은 출고가 있는지 |
-| `existsByOutboundNo`, `countByOutboundNoPrefix(prefix)` | 번호 채번 (`OB-YYYYMMDD-`) |
+| `existsByOutboundNo(no)` | 출고 번호 존재 여부 |
 
 ### StockAllocationRepository
 

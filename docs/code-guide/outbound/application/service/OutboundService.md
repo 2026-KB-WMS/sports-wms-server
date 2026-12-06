@@ -71,4 +71,4 @@
 
 ## 출고 번호
 
-`OB-YYYYMMDD-NNNN`. 당일 접두어 개수 + 1. 번호가 겹치면 유니크 제약이 409 `DUPLICATE_OUTBOUND_NO`로 응답한다.
+`OB-YYYYMMDD-NNNN`. `DocumentNoIssuer.issue(OUTBOUND)`가 번호표 행을 잠그고 올려 발급한다([ADR-034](../../../../adr/034-document-no-sequence.md)). 유니크 제약은 안전망으로 남는다(`DUPLICATE_OUTBOUND_NO`).

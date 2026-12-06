@@ -12,6 +12,7 @@
 | `security` | `security/AuthenticatedUser.md`, `security/Jwt.md` | 현재 사용자 컨텍스트, JWT 인증 흐름 |
 | `validation` | `validation/Validation.md` | `PhoneNumber`, `GeoCoordinates` |
 | `locationcode` | `locationcode/LocationCode.md` | 창고·지점 코드 자동 발급 |
+| `documentno` | `documentno/DocumentNo.md` | 입고·발주·공급처 발주서·출고·지점 발주 번호 발급 |
 
 ## 읽는 순서 추천
 

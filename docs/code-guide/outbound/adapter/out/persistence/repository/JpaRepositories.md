@@ -4,7 +4,7 @@
 
 | 리포지토리 | 상속 | 대상 | 주요 메서드 |
 |---|---|---|---|
-| `OutboundJpaRepository` | `JpaRepository` | `OutboundJpaEntity` | `findByIdForUpdate`, `existsByOutboundNo`, `countByOutboundNoStartingWith`, `findByStoreOrderIdOrderByOutboundIdAsc`, `findByStoreOrderIdInOrderByOutboundIdAsc`, `findByStoreOrderIdAndStatusForUpdate`, `existsByStoreOrderIdAndStatusIn`, `existsByStoreOrderIdAndStatusNot` |
+| `OutboundJpaRepository` | `JpaRepository` | `OutboundJpaEntity` | `findByIdForUpdate`, `existsByOutboundNo`, `findByStoreOrderIdOrderByOutboundIdAsc`, `findByStoreOrderIdInOrderByOutboundIdAsc`, `findByStoreOrderIdAndStatusForUpdate`, `existsByStoreOrderIdAndStatusIn`, `existsByStoreOrderIdAndStatusNot` |
 | `OutboundLineJpaRepository` | `JpaRepository` | `OutboundLineJpaEntity` | `findByOutboundIdOrderByOutboundLineIdAsc`, `findByOutboundIdIn`, `existsLinkedToActiveOutbound` |
 | `StockAllocationJpaRepository` | `JpaRepository` | `StockAllocationJpaEntity` | `findByIdForUpdate`, `findAllByIdForUpdate`, `findByStoreOrderId`, `findByStoreOrderIdAndStatusForUpdate`, `findUnlinkedAllocatedByStoreOrderIdForUpdate`, `existsByStoreOrderIdAndStatus` |
 | `OutboundQueryJpaRepository` | `Repository` | (조회 전용) | `search`, `findView`, `findLineViews` |

@@ -35,6 +35,7 @@
 | warehouse | `WarehouseSectionCapacityService` | 구역 1건 (적치·반출 시 수용량 증감) | - |
 | auth | `AuthService` (로그인), `UserService` (수정·비밀번호 변경) | 사용자 행 1건 | - |
 | product | `ProductCodeIssuer` | 브랜드 행 (상품 코드 발급 직렬화) | - |
+| common | `DocumentNoIssuer` (입고·발주·공급처 발주서·출고·지점 발주 번호) | 번호표 행 1건. 종류마다 행이 따로라 서로 기다리지 않는다([ADR-034](../adr/034-document-no-sequence.md)) | 각 흐름의 도메인 행 락 뒤, 저장 직전 |
 | common | `LocationCodeIssuer` | 위치 코드 시퀀스 행 | - |
 
 여러 행을 한 번에 잠글 때는 ID 오름차순으로 잠가 데드락을 피한다(재고 일괄, 할당 일괄).
@@ -104,3 +105,5 @@
 - 사용자 상태 변경 vs 로그인, 창고·구역 수정, 위치 코드 발급: 드물게 쓰이고 틀려도 수량이 어긋나지 않아 우선순위가 낮다. 상품 코드 발급은 H2 테스트 스키마가 `category`(`TINYINT`)와 `option_value`(`value` 예약어) 테이블을 만들지 못해 상품 등록 통합 테스트를 쓸 수 없다.
 
 위 JUnit 테스트와 4-1의 수정은 H2에서 확인했고, 2026-11-16에 같은 경합을 MySQL(InnoDB)에서도 실행했다. 수정 전 재현과 수정 후 통과는 같은 결과였고, H2에서는 안 보이던 데드락 하나(서로 다른 발주의 동시 할당, 외래 키 S 잠금 → X 잠금 업그레이드)를 새로 찾았다. 자세한 내용은 [`s4-mysql-results.md`](s4-mysql-results.md)에 있다. 그 데드락은 #367에서 고쳤다.
+
+업무 번호 채번도 같은 실행에서 드러났다. 번호를 "당일 개수 + 1"로 만들어, 서로 다른 발주의 입고처럼 일부러 병렬인 요청이 같은 번호를 읽고 한쪽이 `DUPLICATE_*_NO`(409)로 실패했다. 5종 번호를 번호표 행 잠금으로 바꿨다(#370, [ADR-034](../adr/034-document-no-sequence.md), S4 4-13).
