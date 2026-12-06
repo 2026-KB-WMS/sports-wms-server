@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""S4 동시성 정합성 실행 (docs/scenario/performance.md S4, 4-1 ~ 4-9).
+"""S4 동시성 정합성 실행 (docs/scenario/performance.md S4, 4-1 ~ 4-13).
 
 서버 API만 호출한다. 경합마다 새 재고·발주를 만들고, 같은 순간에 요청 N건을 보낸 뒤
 상태와 수량이 맞는지 확인한다. 모든 시나리오 끝에 DB의 데드락 누적 건수(information_schema.INNODB_METRICS
@@ -415,6 +415,52 @@ def s_4_12(env):
     return {'tally': {'ship': tally(ship), 'deliver': tally(deliver)}, 'ok': ship_ok == 1 and deliver_ok == 1,
             'detail': 'ship 성공 %d건, deliver 성공 %d건 (기대 1, 1)' % (ship_ok, deliver_ok)}
 
+def s_4_13(env):
+    """업무 번호 채번: 서로 다른 발주의 입고 등록, 창고 발주 등록·확정, 지점 발주 등록, 출고 생성을 각각 20건 동시에 호출.
+    번호를 '당일 개수 + 1'로 만들던 때는 같은 번호를 읽은 요청이 409 DUPLICATE_*_NO로 실패했다(#370)."""
+    n = 20
+    sku = env.next_sku()
+    env.stock(sku, 1000)
+
+    supplier_orders = [base.confirm_order(env.api, env.ctx, base.request_order(
+        env.api, env.ctx, 'manager01', SEOUL, [(sku, 10)], 'S4 채번'))[0]['supplierOrderId'] for _ in range(n)]
+    inbound = fire([lambda so=so: env.client.request('POST', '/inbounds', {
+        'supplierOrderId': so, 'arrivedAt': '2026-11-16T09:00:00', 'note': 'S4'}, env.manager)
+        for so in supplier_orders])
+
+    purchase = fire([lambda: env.client.request('POST', '/purchase-orders', {
+        'warehouseId': env.warehouse_id, 'note': 'S4 채번', 'lines': [{'skuId': sku, 'expectedQuantity': 1}]},
+        env.manager) for _ in range(n)])
+
+    store = fire([lambda: env.client.request('POST', '/orders', {
+        'storeId': env.gangnam, 'requestedDeliveryAt': '2026-12-31T10:00:00', 'note': 'S4',
+        'lines': [{'skuId': sku, 'requestedQuantity': 1}]}, env.owner) for _ in range(n)])
+
+    orders = []
+    for _ in range(n):
+        oid = env.store_order(sku, 1)
+        env.approve_assign(oid)
+        env.api.post('/allocations', {'storeOrderId': oid}, env.manager)
+        orders.append(oid)
+    outbound = fire([lambda o=o: env.client.request('POST', '/outbounds', {'storeOrderId': o, 'note': 'S4'},
+                                                    env.manager) for o in orders])
+
+    # 공급처 발주서 번호는 발주 확정 때 만든다. 라인·공급처는 미리 읽어 두고 확정 요청만 동시에 보낸다.
+    confirms = []
+    sku_by_id = {s['skuId']: s for s in env.ctx['skus']}
+    for _ in range(n):
+        po = base.request_order(env.api, env.ctx, 'manager01', SEOUL, [(sku, 1)], 'S4 채번')
+        items = env.api.get('/purchase-orders/%d/details' % po, env.hq)['items']
+        confirms.append((po, [{'purchaseOrderLineId': it['purchaseOrderLineId'],
+                               'supplierId': env.ctx['supplier'][base.BRAND_SUPPLIER[sku_by_id[it['skuId']]['brand']]]}
+                              for it in items]))
+    confirm = fire([lambda po=po, lines=lines: env.client.request(
+        'PATCH', '/purchase-orders/%d/confirm' % po, {'lines': lines}, env.hq) for po, lines in confirms])
+
+    parts = {'입고': inbound, '창고 발주': purchase, '공급처 발주서(확정)': confirm, '지점 발주': store, '출고': outbound}
+    failed = {name: tally(r) for name, r in parts.items() if any(not (0 < s < 300) for s, _ in r)}
+    return {'tally': {name: tally(r) for name, r in parts.items()}, 'ok': not failed,
+            'detail': '실패한 요청이 있는 종류: %s' % (failed or '없음')}
 
 
 SCENARIOS = [
@@ -430,6 +476,7 @@ SCENARIOS = [
     ('4-10', '입고 완료(새 재고 행) vs 로트 격리', s_4_10),
     ('4-11', '발주 취소 vs 출고 피킹 시작', s_4_11),
     ('4-12', '같은 출고의 배송 시작·완료 중복 호출', s_4_12),
+    ('4-13', '업무 번호 채번(입고·창고 발주·지점 발주·출고 동시 등록)', s_4_13),
 ]
 
 
