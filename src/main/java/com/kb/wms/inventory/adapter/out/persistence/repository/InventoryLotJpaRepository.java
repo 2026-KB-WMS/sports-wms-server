@@ -30,6 +30,9 @@ public interface InventoryLotJpaRepository extends JpaRepository<InventoryLotJpa
     @Query("select il.sectionId from InventoryLotJpaEntity il where il.inventoryLotId = :id")
     Optional<Long> findSectionIdById(@Param("id") Long inventoryLotId);
 
+    @Query("select distinct il.lotId from InventoryLotJpaEntity il where il.inventoryLotId in :ids")
+    List<Long> findLotIdsByIds(@Param("ids") Collection<Long> inventoryLotIds);
+
     // ---------- 잠금 조회 (SELECT ... FOR UPDATE) ----------
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

@@ -26,6 +26,10 @@ public interface LotJpaRepository extends JpaRepository<LotJpaEntity, Long> {
     @Query("select l from LotJpaEntity l where l.lotId = :lotId")
     Optional<LotJpaEntity> findByIdForUpdate(@Param("lotId") Long lotId);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select l from LotJpaEntity l where l.lotId in :lotIds order by l.lotId")
+    List<LotJpaEntity> findAllByIdInForUpdate(@Param("lotIds") Collection<Long> lotIds);
+
     /**
      * 로트 + SKU + 공급처명 조회 (lotId가 있으면 단건 조회에도 사용).
      */

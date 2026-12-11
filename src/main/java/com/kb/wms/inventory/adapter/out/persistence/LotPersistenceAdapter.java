@@ -1,5 +1,7 @@
 package com.kb.wms.inventory.adapter.out.persistence;
 
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 
 import org.springframework.stereotype.Component;
@@ -30,6 +32,14 @@ public class LotPersistenceAdapter implements LotRepository {
     @Override
     public Optional<Lot> findByIdForUpdate(Long lotId) {
         return lotJpaRepository.findByIdForUpdate(lotId).map(LotJpaEntity::toDomain);
+    }
+
+    @Override
+    public List<Lot> findAllByIdsForUpdate(Collection<Long> lotIds) {
+        if (lotIds == null || lotIds.isEmpty()) {
+            return List.of();
+        }
+        return lotJpaRepository.findAllByIdInForUpdate(lotIds).stream().map(LotJpaEntity::toDomain).toList();
     }
 
     @Override

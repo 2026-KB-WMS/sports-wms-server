@@ -74,8 +74,8 @@ class InventoryStockServiceTest {
     @DisplayName("기존 재고 행이 없으면 새로 만들어 보유 수량을 늘리고 구역 사용 용량을 채운다")
     void receive_newInventoryLot_success() {
         StockReceiveCommand command = new StockReceiveCommand(10L, 5L, "AVAILABLE", 50L, 1L, 9L);
-        Lot lot = Lot.register(1L, 1L, "LOT-001", null, null, BigDecimal.TEN);
-        when(lotRepository.findById(5L)).thenReturn(Optional.of(lot));
+        Lot lot = availableLot();
+        when(lotRepository.findAllByIdsForUpdate(List.of(5L))).thenReturn(List.of(lot));
         when(inventoryLotRepository.findBySectionIdAndLotIdForUpdate(10L, 5L)).thenReturn(Optional.empty());
         when(inventoryLotRepository.save(any(InventoryLot.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
@@ -88,19 +88,20 @@ class InventoryStockServiceTest {
     }
 
     @Test
-    @DisplayName("입고는 재고 행을 찾기(잠그기) 전에 관련 구역 행을 먼저 잠근다 (동시 첫 입고 시 재고 행 중복 생성 방지)")
+    @DisplayName("입고는 구역 행 → 로트 행 → 재고 행 순서로 잠근다 (동시 첫 입고 시 재고 행 중복 생성 방지, 로트 상태 낡은 읽기 방지)")
     void receive_locksSectionsBeforeInventoryRows() {
         StockReceiveCommand first = new StockReceiveCommand(20L, 5L, "AVAILABLE", 10L, 1L, 9L);
         StockReceiveCommand second = new StockReceiveCommand(10L, 5L, "AVAILABLE", 10L, 1L, 9L);
-        Lot lot = Lot.register(1L, 1L, "LOT-001", null, null, BigDecimal.TEN);
-        when(lotRepository.findById(5L)).thenReturn(Optional.of(lot));
+        Lot lot = availableLot();
+        when(lotRepository.findAllByIdsForUpdate(List.of(5L))).thenReturn(List.of(lot));
         when(inventoryLotRepository.findBySectionIdAndLotIdForUpdate(anyLong(), anyLong())).thenReturn(Optional.empty());
         when(inventoryLotRepository.save(any(InventoryLot.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         inventoryStockService.receive(List.of(first, second));
 
-        InOrder inOrder = inOrder(sectionCapacityPort, inventoryLotRepository);
+        InOrder inOrder = inOrder(sectionCapacityPort, lotRepository, inventoryLotRepository);
         inOrder.verify(sectionCapacityPort).lock(List.of(10L, 20L));
+        inOrder.verify(lotRepository).findAllByIdsForUpdate(List.of(5L));
         inOrder.verify(inventoryLotRepository).findBySectionIdAndLotIdForUpdate(10L, 5L);
         inOrder.verify(inventoryLotRepository).findBySectionIdAndLotIdForUpdate(20L, 5L);
     }
@@ -114,14 +115,13 @@ class InventoryStockServiceTest {
                 .isInstanceOf(BusinessException.class)
                 .extracting(e -> ((BusinessException) e).getErrorCodeName())
                 .isEqualTo(ErrorCode.VALIDATION_ERROR.name());
-        verify(lotRepository, never()).findById(any());
+        verify(inventoryLotRepository, never()).save(any());
     }
 
     @Test
     @DisplayName("존재하지 않는 로트로 입고하면 LOT_NOT_FOUND 예외를 던진다")
     void receive_lotNotFound() {
         StockReceiveCommand command = new StockReceiveCommand(10L, 999L, "AVAILABLE", 50L, 1L, 9L);
-        when(lotRepository.findById(999L)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> inventoryStockService.receive(List.of(command)))
                 .isInstanceOf(BusinessException.class)
@@ -133,9 +133,9 @@ class InventoryStockServiceTest {
     @DisplayName("가용 상태가 아닌 로트로 입고하면 LOT_NOT_AVAILABLE 예외를 던진다")
     void receive_lotNotAvailable() {
         StockReceiveCommand command = new StockReceiveCommand(10L, 5L, "AVAILABLE", 50L, 1L, 9L);
-        Lot lot = Lot.register(1L, 1L, "LOT-001", null, null, BigDecimal.TEN);
+        Lot lot = availableLot();
         lot.quarantine();
-        when(lotRepository.findById(5L)).thenReturn(Optional.of(lot));
+        when(lotRepository.findAllByIdsForUpdate(List.of(5L))).thenReturn(List.of(lot));
 
         assertThatThrownBy(() -> inventoryStockService.receive(List.of(command)))
                 .isInstanceOf(BusinessException.class)
@@ -147,9 +147,9 @@ class InventoryStockServiceTest {
     @DisplayName("같은 구역·로트의 기존 재고와 품질 상태가 다르면 CONFLICT 예외를 던진다")
     void receive_qualityStatusMismatch() {
         StockReceiveCommand command = new StockReceiveCommand(10L, 5L, "AVAILABLE", 50L, 1L, 9L);
-        Lot lot = Lot.register(1L, 1L, "LOT-001", null, null, BigDecimal.TEN);
+        Lot lot = availableLot();
         InventoryLot existing = InventoryLot.open(10L, 5L, QualityStatus.DEFECTIVE);
-        when(lotRepository.findById(5L)).thenReturn(Optional.of(lot));
+        when(lotRepository.findAllByIdsForUpdate(List.of(5L))).thenReturn(List.of(lot));
         when(inventoryLotRepository.findBySectionIdAndLotIdForUpdate(10L, 5L)).thenReturn(Optional.of(existing));
 
         assertThatThrownBy(() -> inventoryStockService.receive(List.of(command)))
@@ -166,13 +166,30 @@ class InventoryStockServiceTest {
     void allocate_success() {
         InventoryLot lot = lotWith(1L, 10L, 5L, 100L, 0L);
         StockQuantityCommand command = new StockQuantityCommand(1L, 30L);
+        when(inventoryLotRepository.findLotIdsByIds(List.of(1L))).thenReturn(List.of(5L));
         when(inventoryLotRepository.findAllByIdsForUpdate(List.of(1L))).thenReturn(List.of(lot));
-        when(lotRepository.findById(5L)).thenReturn(Optional.of(availableLot()));
+        when(lotRepository.findAllByIdsForUpdate(List.of(5L))).thenReturn(List.of(availableLot()));
         when(inventoryLotRepository.save(any(InventoryLot.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         List<StockLotView> result = inventoryStockService.allocate(List.of(command));
 
         assertThat(result.get(0).allocatedQuantity()).isEqualTo(30L);
+    }
+
+    @Test
+    @DisplayName("할당은 로트 행을 재고 행보다 먼저 잠근다 (로트 상태 변경과 같은 순서, #379)")
+    void allocate_locksLotsBeforeInventoryRows() {
+        InventoryLot lot = lotWith(1L, 10L, 5L, 100L, 0L);
+        when(inventoryLotRepository.findLotIdsByIds(List.of(1L))).thenReturn(List.of(5L));
+        when(inventoryLotRepository.findAllByIdsForUpdate(List.of(1L))).thenReturn(List.of(lot));
+        when(lotRepository.findAllByIdsForUpdate(List.of(5L))).thenReturn(List.of(availableLot()));
+        when(inventoryLotRepository.save(any(InventoryLot.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        inventoryStockService.allocate(List.of(new StockQuantityCommand(1L, 30L)));
+
+        InOrder inOrder = inOrder(lotRepository, inventoryLotRepository);
+        inOrder.verify(lotRepository).findAllByIdsForUpdate(List.of(5L));
+        inOrder.verify(inventoryLotRepository).findAllByIdsForUpdate(List.of(1L));
     }
 
     @Test
@@ -192,8 +209,9 @@ class InventoryStockServiceTest {
     void allocate_insufficientStock() {
         InventoryLot lot = lotWith(1L, 10L, 5L, 10L, 0L);
         StockQuantityCommand command = new StockQuantityCommand(1L, 30L);
+        when(inventoryLotRepository.findLotIdsByIds(List.of(1L))).thenReturn(List.of(5L));
         when(inventoryLotRepository.findAllByIdsForUpdate(List.of(1L))).thenReturn(List.of(lot));
-        when(lotRepository.findById(5L)).thenReturn(Optional.of(availableLot()));
+        when(lotRepository.findAllByIdsForUpdate(List.of(5L))).thenReturn(List.of(availableLot()));
 
         assertThatThrownBy(() -> inventoryStockService.allocate(List.of(command)))
                 .isInstanceOf(BusinessException.class)
@@ -209,8 +227,9 @@ class InventoryStockServiceTest {
         StockQuantityCommand command = new StockQuantityCommand(1L, 30L);
         Lot quarantined = availableLot();
         quarantined.quarantine();
+        when(inventoryLotRepository.findLotIdsByIds(List.of(1L))).thenReturn(List.of(5L));
         when(inventoryLotRepository.findAllByIdsForUpdate(List.of(1L))).thenReturn(List.of(lot));
-        when(lotRepository.findById(5L)).thenReturn(Optional.of(quarantined));
+        when(lotRepository.findAllByIdsForUpdate(List.of(5L))).thenReturn(List.of(quarantined));
 
         assertThatThrownBy(() -> inventoryStockService.allocate(List.of(command)))
                 .isInstanceOf(BusinessException.class)
@@ -224,8 +243,9 @@ class InventoryStockServiceTest {
     void allocate_skuNotActive() {
         InventoryLot lot = lotWith(1L, 10L, 5L, 100L, 0L);
         StockQuantityCommand command = new StockQuantityCommand(1L, 30L);
+        when(inventoryLotRepository.findLotIdsByIds(List.of(1L))).thenReturn(List.of(5L));
         when(inventoryLotRepository.findAllByIdsForUpdate(List.of(1L))).thenReturn(List.of(lot));
-        when(lotRepository.findById(5L)).thenReturn(Optional.of(availableLot()));
+        when(lotRepository.findAllByIdsForUpdate(List.of(5L))).thenReturn(List.of(availableLot()));
         doThrow(new BusinessException(InventoryErrorCode.SKU_NOT_ACTIVE)).when(skuStatusPort).requireActive(1L);
 
         assertThatThrownBy(() -> inventoryStockService.allocate(List.of(command)))
@@ -239,7 +259,7 @@ class InventoryStockServiceTest {
     @DisplayName("SKU가 비활성이면 입고 시 SKU_NOT_ACTIVE 예외를 던지고 재고를 만들지 않는다")
     void receive_skuNotActive() {
         StockReceiveCommand command = new StockReceiveCommand(10L, 5L, "AVAILABLE", 50L, 1L, 9L);
-        when(lotRepository.findById(5L)).thenReturn(Optional.of(availableLot()));
+        when(lotRepository.findAllByIdsForUpdate(List.of(5L))).thenReturn(List.of(availableLot()));
         doThrow(new BusinessException(InventoryErrorCode.SKU_NOT_ACTIVE)).when(skuStatusPort).requireActive(1L);
 
         assertThatThrownBy(() -> inventoryStockService.receive(List.of(command)))
@@ -250,7 +270,9 @@ class InventoryStockServiceTest {
     }
 
     private static Lot availableLot() {
-        return Lot.register(1L, 1L, "LOT-001", null, null, BigDecimal.TEN);
+        Lot lot = Lot.register(1L, 1L, "LOT-001", null, null, BigDecimal.TEN);
+        ReflectionTestUtils.setField(lot, "lotId", 5L);
+        return lot;
     }
 
     @Test
