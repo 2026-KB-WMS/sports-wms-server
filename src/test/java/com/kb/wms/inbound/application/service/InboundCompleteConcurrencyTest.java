@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import com.kb.wms.common.exception.BusinessException;
 import com.kb.wms.common.exception.ErrorCode;
@@ -49,12 +50,16 @@ import com.kb.wms.inventory.adapter.out.persistence.entity.InventoryTransactionJ
 import com.kb.wms.inventory.adapter.out.persistence.repository.InventoryLotJpaRepository;
 import com.kb.wms.inventory.adapter.out.persistence.repository.InventoryTransactionJpaRepository;
 import com.kb.wms.inventory.adapter.out.persistence.repository.LotJpaRepository;
+import com.kb.wms.inventory.application.port.in.LotUseCase;
+import com.kb.wms.inventory.application.port.in.command.LotStatusChangeCommand;
 import com.kb.wms.inventory.application.port.out.LotRepository;
 import com.kb.wms.inventory.domain.entity.Lot;
+import com.kb.wms.inventory.domain.enums.LotStatus;
 import com.kb.wms.inventory.domain.enums.QualityStatus;
 import com.kb.wms.product.adapter.out.persistence.entity.ProductSkuJpaEntity;
 import com.kb.wms.product.adapter.out.persistence.repository.ProductSkuJpaRepository;
 import com.kb.wms.product.domain.enums.ProductStatus;
+import com.kb.wms.statushistory.adapter.out.persistence.repository.StatusHistoryJpaRepository;
 import com.kb.wms.warehouse.adapter.out.persistence.entity.WarehouseJpaEntity;
 import com.kb.wms.warehouse.adapter.out.persistence.entity.WarehouseSectionJpaEntity;
 import com.kb.wms.warehouse.adapter.out.persistence.repository.WarehouseJpaRepository;
@@ -100,6 +105,9 @@ class InboundCompleteConcurrencyTest {
     @Autowired private ProductSkuJpaRepository productSkuJpaRepository;
     @Autowired private WarehouseJpaRepository warehouseJpaRepository;
     @Autowired private WarehouseSectionJpaRepository warehouseSectionJpaRepository;
+    @Autowired private LotUseCase lotUseCase;
+    @Autowired private TransactionTemplate transactionTemplate;
+    @Autowired private StatusHistoryJpaRepository statusHistoryJpaRepository;
 
     private Long skuId;
     private Long warehouseId;
@@ -157,6 +165,8 @@ class InboundCompleteConcurrencyTest {
         supplierOrderIds.forEach(supplierOrderJpaRepository::deleteById);
         purchaseOrderIds.forEach(purchaseOrderJpaRepository::deleteById);
         supplierJpaRepository.deleteById(supplierId);
+        statusHistoryJpaRepository.deleteAll(statusHistoryJpaRepository
+                .findByEntityTypeAndEntityIdOrderByChangedAtAscStatusHistoryIdAsc("LOT", lotId));
         lotJpaRepository.deleteById(lotId);
         warehouseSectionJpaRepository.deleteById(acceptedSectionId);
         warehouseSectionJpaRepository.deleteById(defectSectionId);
@@ -229,6 +239,64 @@ class InboundCompleteConcurrencyTest {
         assertThat(purchaseOrderRepository.findLineById(purchaseOrderLineIds.get(0)).orElseThrow().getReceivedQuantity())
                 .isEqualTo(RECEIVED);
         assertThat(inboundRepository.findById(inboundId).orElseThrow().getStatus()).isEqualTo(InboundStatus.COMPLETED);
+    }
+
+    /**
+     * 입고 반영은 구역을 잠근 뒤 로트 상태를 락 없이 확인하고, 로트 폐기는 로트 → 재고 행 순서로 잠근다(#379).
+     * 아직 재고가 없는 로트를 처음 입고하는 사이 폐기가 끼어들면 폐기된 로트에 수량이 쌓이는지 본다.
+     * 순서를 고정하려고 테스트가 합격 구역 락을 먼저 쥐어 입고 완료를 그 앞에서 멈추게 하고, 같은 트랜잭션에서
+     * 로트를 폐기해 커밋한다.
+     */
+    @Test
+    @DisplayName("입고 완료가 구역 락을 기다리는 사이 로트가 폐기되면 폐기된 로트에 재고를 만들지 않는다")
+    void complete_whileLotDisposed_isRejected() throws Exception {
+        Long inboundId = prepareInspectingInbound("D");
+
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        try {
+            Future<?> complete = transactionTemplate.execute(status -> {
+                // 구역 락을 먼저 쥐어, 입고 완료가 입고·발주를 읽고 잠근 뒤 이 락 앞에서 멈추게 한다.
+                warehouseSectionJpaRepository.findByIdForUpdate(acceptedSectionId).orElseThrow();
+                Future<?> future = executor.submit(() -> completeUseCase.completeInbound(inboundId, ACTOR));
+                sleep(1000);
+
+                // 이 로트는 아직 재고 행이 없어 폐기가 허용된다.
+                lotUseCase.changeLotStatus(lotId,
+                        new LotStatusChangeCommand(LotStatus.DISPOSED, "폐기 경합 테스트", USER));
+                return future;
+            });
+
+            String failure = null;
+            try {
+                complete.get(30, TimeUnit.SECONDS);
+            } catch (Exception e) {
+                Throwable cause = e.getCause() == null ? e : e.getCause();
+                failure = cause instanceof BusinessException be ? be.getErrorCodeName() : cause.getClass().getSimpleName();
+            }
+
+            LotStatus lotStatus = lotJpaRepository.findById(lotId).orElseThrow().getStatus();
+            long onHand = inventoryLotJpaRepository.findAll().stream()
+                    .filter(row -> lotId.equals(row.getLotId()))
+                    .mapToLong(InventoryLotJpaEntity::getOnHandQuantity)
+                    .sum();
+            System.out.println("[LOT-STALE receive] 입고 완료 결과=" + (failure == null ? "성공" : failure)
+                    + ", 로트 상태=" + lotStatus + ", 로트 보유 수량=" + onHand
+                    + ", 입고 상태=" + inboundRepository.findById(inboundId).orElseThrow().getStatus());
+
+            assertThat(lotStatus).isEqualTo(LotStatus.DISPOSED);
+            assertThat(onHand).as("폐기된 로트에 쌓인 보유 수량").isZero();
+            assertThat(failure).as("입고 완료는 LOT_NOT_AVAILABLE로 거절돼야 한다").isEqualTo("LOT_NOT_AVAILABLE");
+        } finally {
+            executor.shutdown();
+        }
+    }
+
+    private static void sleep(long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     /** 확정된 발주(항목 1줄, 발주 수량 20)와 검수 중 입고(입고 10 = 합격 8 + 불량 2)를 만든다. 입고 ID를 돌려준다. */

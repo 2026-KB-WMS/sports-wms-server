@@ -22,8 +22,8 @@
 | inbound | `InboundService` (입고 등록) | 발주서, 공급사 주문 | 발주서 → 공급사 주문 (입고는 아직 없음) |
 | inbound | `InboundService` (입고 취소), `InboundInspectService` (검수) | 입고 1건만 (발주서·로트는 잠금 없이 조회) | - |
 | inbound | `PurchaseOrderService` (확정·취소 등 4곳) | 발주서, 라인 또는 공급사 주문 | 발주서 → 라인 / 발주서 → 공급사 주문 (입고는 존재 여부만 읽고 잠그지 않음) |
-| inventory | `InventoryStockService` (입고 반영) | 구역(ID 오름차순 일괄) → 재고 행(섹션+로트 단건) | **구역 → 재고** (§4-1) |
-| inventory | `InventoryStockService` (예약·해제) | 재고 여러 건(ID 오름차순 일괄). 수용량을 바꾸지 않아 구역은 잠그지 않음(#378에서 확정) | 재고만 ([ADR-006](../adr/006-inventory-pessimistic-lock.md) 개정) |
+| inventory | `InventoryStockService` (입고 반영) | 구역(ID 오름차순 일괄) → 로트(ID 오름차순 일괄) → 재고 행(섹션+로트 단건) | **구역 → 로트 → 재고** (§4-1, §4-1-2) |
+| inventory | `InventoryStockService` (예약·해제) | 예약: 로트(ID 오름차순 일괄) → 재고 여러 건(ID 오름차순 일괄). 해제: 재고만. 수용량을 바꾸지 않아 구역은 잠그지 않음(#378) | 로트 → 재고 (§4-1-2, [ADR-006](../adr/006-inventory-pessimistic-lock.md) 개정) |
 | inventory | `InventoryStockService` (출고 `ship`) | 구역(ID 오름차순) → 재고 여러 건(ID 오름차순 일괄) | 구역 → 재고 (입고 반영과 같은 순서) |
 | inventory | `InventoryAdjustmentService` | 구역 → 재고 1건 (수용량 증감) | 구역 → 재고 (#357에서 변경, §4-1) |
 | inventory | `LotService` (상태 변경) | 로트 → 그 로트의 재고 행 전체(ID 오름차순) | 로트 → 재고 행 |
@@ -83,13 +83,36 @@
 - **`ship`도 같은 함정이었다 (#360).** `ship`이 구역 ID를 얻으려고 재고 행을 `findById`로 읽은 뒤 `lockAll`로 잠갔다. 같은 재고에 피킹 20건을 동시에 보내면 오류 없이 전부 성공하지만 보유·할당 수량이 80이 아니라 99로 남았다(19건 유실). `findSectionIdById`로 바꾸자 80으로 맞는다(`InventoryLockOrderConcurrencyTest.concurrentShip_doesNotLoseUpdates`).
 - **`registerInbound`도 같은 함정이었다 (#363).** 공급처 발주서를 `findById`로 읽은 뒤 발주 행 락을 기다리는 사이 발주가 취소돼도, 락을 얻은 뒤 `findByIdForUpdate`가 낡은 객체(진행 중)를 돌려줘 취소된 발주서에 입고가 만들어졌다. 발주 락을 쥔 채 공급처 발주서를 취소하는 동안 입고 등록을 대기시키는 테스트(`InboundRegisterStaleReadTest`)에서 입고가 1건 생기는 것을 확인했다. 발주 ID만 읽는 `findPurchaseOrderIdById`로 바꾸자 등록이 거절된다.
 
+### 4-1-2. 로트 상태를 락 없이 읽음 (#379에서 재현 후 수정)
+
+| 경로 | 순서 |
+|---|---|
+| 로트 상태 변경(`LotService.changeLotStatus`) | 로트 → 그 로트의 재고 행 |
+| 할당(`InventoryStockService.allocate`) | 재고 행 → 로트 상태를 **락 없이** 확인 (수정 전) → 로트 → 재고 행 (수정 후) |
+| 입고 반영(`receive`) | 구역 → 로트 상태를 **락 없이** 확인 → 재고 행 (수정 전) → 구역 → 로트 → 재고 행 (수정 후) |
+
+할당·입고는 로트 상태가 `AVAILABLE`인지 락 없이 확인한다. 격리·폐기는 로트를 잠근 뒤 재고 행을 잠가 할당·보유가 0인지 보고 상태를 바꾼다. 둘이 겹치면 격리·폐기가 먼저 커밋해도 할당·입고가 바뀌기 전 상태를 읽을 수 있다.
+
+**재현 결과 (#379).** 순서를 고정한 테스트 두 개로 확인했다. 테스트가 로트 상태 변경과 같은 순서로 락(로트 → 재고 행, 또는 구역)을 먼저 쥐어 할당(또는 입고 완료)을 그 앞에서 멈추게 하고, 같은 트랜잭션에서 로트를 격리(또는 폐기)해 커밋한다.
+
+| 테스트 | H2 (수정 전·후) | MySQL 8.4 수정 전 | MySQL 8.4 수정 후 |
+|---|---|---|---|
+| `AllocateLotStatusStaleReadTest` (격리 vs 할당) | 통과: `LOT_NOT_AVAILABLE` | **실패**: 할당 성공, 격리된 로트에 할당 10 | 통과: `LOT_NOT_AVAILABLE` |
+| `InboundCompleteConcurrencyTest.complete_whileLotDisposed_isRejected` (폐기 vs 첫 입고) | 통과: `LOT_NOT_AVAILABLE` | **실패**: 입고 완료 성공, 폐기된 로트에 보유 10 | 통과: `LOT_NOT_AVAILABLE` |
+
+- **원인은 MySQL의 일관된 읽기(스냅샷)다.** 할당은 FEFO 후보, 입고 완료는 입고·발주 정보를 락을 기다리기 전에 일반 조회로 읽어 스냅샷이 이미 만들어진다. 락을 얻은 뒤의 로트 조회(`findById`)도 그 스냅샷을 보므로 격리·폐기 전 상태(`AVAILABLE`)를 돌려준다. H2는 READ COMMITTED처럼 동작해 최신 상태를 읽고 거절한다.
+- MySQL 실행 방법: 실험용 DB(`wms_lot379`)를 만들고 `SPRING_DATASOURCE_URL`·`USERNAME`·`PASSWORD` 환경 변수로 테스트 데이터소스를 바꿔 같은 JUnit 테스트를 돌렸다(2026-12-11, `docker-compose`의 `wms-db`).
+- **수정 (#379).** 할당·입고 반영이 로트 행을 재고 행보다 **먼저** `FOR UPDATE`로 잠그고 읽는다(로트 상태 변경과 같은 로트 → 재고 행 순서). 잠금 읽기는 스냅샷이 아니라 최신 커밋 값을 읽으므로 격리·폐기 뒤 상태를 본다. 할당은 로트 ID만 읽는 쿼리(`findLotIdsByIds`)로 로트를 찾아, 재고 행이 영속성 컨텍스트에 남지 않게 했다(§4-1의 함정). 두 경로 모두 트랜잭션 앞부분에서 로트 엔티티를 읽지 않는 것도 확인했다.
+- 수정 후 MySQL에서 기존 동시성 테스트(`OutboundConcurrencyTest`, `InventoryConcurrencyTest`, `InventoryLockOrderConcurrencyTest`, `InboundCompleteConcurrencyTest`)도 모두 통과했다. 같은 로트의 할당·입고끼리는 로트 행에서 직렬화된다(이전에도 같은 재고 행·구역에서 직렬화되던 요청들이다).
+- 남은 같은 유형: 할당·입고는 SKU 활성 여부(`SkuStatusPort.requireActive`)도 락 없이 읽는다. SKU 비활성화와 겹치면 같은 낡은 읽기가 가능하다(재현하지 않음).
+
 ### 4-2. 문제 없다고 본 것
 
 - **발주 단위 직렬화.** 출고·할당·취소는 모두 발주 헤더를 가장 먼저 잠근다. 헤더 안에서 라인과 할당의 순서가 서비스마다 다르지만(할당 서비스는 라인 → 할당, 피킹 완료는 할당 → 라인) 헤더가 이미 직렬화하므로 같은 발주 안에서는 순환하지 않는다.
 - **입고.** 모든 경로가 발주서를 먼저 잠근다(입고 완료는 입고 → 발주서). 발주서 취소는 입고를 잠그지 않고 존재만 읽는다.
 - **구역 ↔ 창고.** 수정·활성화는 구역 → 창고, 등록·창고 수정은 창고만, 창고 비활성화는 구역만 잠가서 반대 순서 쌍이 없다.
 - **여러 행을 한 번에 잠글 때.** 재고, 할당, 구역, 공급사 주문은 ID 오름차순이다.
-- **할당·해제는 재고 행만 (#378).** `allocate`·`release`는 재고 행을 쥔 채 다른 락을 기다리지 않아 구역 → 재고 경로와 순환하지 않는다. 구역 잠금을 넣지 않기로 확정했다([ADR-006](../adr/006-inventory-pessimistic-lock.md) 개정).
+- **할당·해제는 구역을 잠그지 않음 (#378).** `allocate`·`release`는 재고 행을 쥔 채 다른 락을 기다리지 않아 구역 → 재고 경로와 순환하지 않는다. 구역 잠금을 넣지 않기로 확정했다([ADR-006](../adr/006-inventory-pessimistic-lock.md) 개정). 할당은 #379부터 재고 행 앞에서 로트를 잠근다(§4-1-2).
 
 ### 4-3. 아직 안 본 것
 

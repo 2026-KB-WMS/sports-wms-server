@@ -81,7 +81,7 @@
 ## 결정·미결 (2026-10-05)
 
 1. **발주 항목 `shipped_quantity` 누적 시점 (확정).** 문서마다 달랐다. API 명세 `picking/complete`는 피킹 완료 때 발주 항목의 `allocated_quantity`를 줄이고 `shipped_quantity`를 늘린다고 했고, 업무 상태 전이도와 `store-order.md`는 배송 완료 처리에서 갱신한다고 했다. 잔여 수량 `requested - allocated - shipped`로 다음 할당 수량을 계산하므로 `allocated`가 줄 때 `shipped`도 같이 늘어야 그 사이 같은 수량이 다시 할당되지 않는다. **결정**: 수량(`allocated`·`shipped`)은 피킹 완료에서 갱신하고, 항목 상태(`PARTIALLY_SHIPPED`·`COMPLETED`)와 발주 `COMPLETED` 전환은 배송 완료에서 처리한다. 배송 완료 때는 이 출고가 다룬 발주 항목의 상태를 `shipped_quantity`로 다시 계산한다. `store-order.md`·`api/store-order.md`의 해당 문구는 이에 맞춰 고쳤다.
-2. **락 순서와 할당의 구역 잠금 (확정, 2026-12-11, #378).** 할당·해제(`InventoryStockService.allocate`·`release`)는 구역을 잠그지 않고 재고 행만 ID 오름차순으로 잠근다. 수용량을 바꾸지 않고, 재고 행을 쥔 채 다른 락을 기다리지 않아 구역 → 재고 행 경로와 순환하지 않기 때문이다. 전역 순서는 발주 헤더 → (출고·할당·발주 라인) → 구역 → 재고 행이며, 헤더 아래 순서가 경로마다 달라도 같은 발주 안이라 헤더가 직렬화한다. 근거는 [ADR-006](../adr/006-inventory-pessimistic-lock.md) 개정(2026-12-11). 출고 구현 시점(2026-10-05)에는 보류했던 항목이다.
+2. **락 순서와 할당의 구역 잠금 (확정, 2026-12-11, #378).** 할당·해제(`InventoryStockService.allocate`·`release`)는 구역을 잠그지 않는다. 해제는 재고 행만, 할당은 로트 상태를 확인하려고 로트 → 재고 행 순서로 잠근다(로트 잠금은 #379에서 추가). 수용량을 바꾸지 않고, 재고 행을 쥔 채 다른 락을 기다리지 않아 구역 → 재고 행 경로와 순환하지 않기 때문이다. 전역 순서는 발주 헤더 → (출고·할당·발주 라인) → 구역 → 재고 행이며, 헤더 아래 순서가 경로마다 달라도 같은 발주 안이라 헤더가 직렬화한다. 근거는 [ADR-006](../adr/006-inventory-pessimistic-lock.md) 개정(2026-12-11). 출고 구현 시점(2026-10-05)에는 보류했던 항목이다.
 3. **Notion 개발 일정 페이지의 범위는 12개로 갱신됐다.** 처음에는 12개 중 7개만 적혀 있어 `PATCH /outbounds/{id}/cancel`과 `/allocations` 4개가 빠져 있었다.
 4. 배송 실패·수령 거부, 배송 담당자·운송장 기록, 부족 사유 기록 위치, 취소한 출고 재개, 세트 상품 구성품 예약은 [`api/outbound.md`](../api/outbound.md) "확정 필요"에 있다(출고 번호 형식은 `OB-YYYYMMDD-NNNN`으로 확정, `outbound_no VARCHAR(30)`).
 

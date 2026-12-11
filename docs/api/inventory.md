@@ -55,7 +55,7 @@
 - 규칙:
   - `quantityDelta = after - before`(서버 계산, 0이면 400).
   - 수량 변경 + 구역 `current_capacity` 증감 + `InventoryTransaction` 기록은 단일 트랜잭션. 이력의 `transaction_type`=`reference_type`=`ADJUSTMENT`, `reference_id`=null.
-  - 동시성: 재고 행을 비관적 락으로 잠근 뒤 `beforeQuantity` 비교. 잠금 순서 구역(section_id 오름차순) → 재고 행(inventory_lot_id 오름차순) — 입고·출고 차감(`ship`)과 동일(ADR-006). 출고 할당·해제(`allocate`/`release`)는 수용량을 바꾸지 않아 구역을 잠그지 않고 재고 행만 잠근다(2026-12-11 확정, [domain/outbound.md](../domain/outbound.md) "결정·미결" 2번).
+  - 동시성: 재고 행을 비관적 락으로 잠근 뒤 `beforeQuantity` 비교. 잠금 순서 구역(section_id 오름차순) → 재고 행(inventory_lot_id 오름차순) — 입고·출고 차감(`ship`)과 동일(ADR-006). 출고 할당·해제(`allocate`/`release`)는 수용량을 바꾸지 않아 구역을 잠그지 않는다(2026-12-11 확정, [domain/outbound.md](../domain/outbound.md) "결정·미결" 2번). 할당과 입고 반영은 로트 상태를 확인하려고 재고 행보다 로트를 먼저 잠근다(#379).
   - 본사 승인 없이 창고 관리자가 즉시 반영. 성공 시 `last_counted_at`을 조정 시각으로 갱신(같은 트랜잭션).
 
 ## GET /inventory/by-section — 구역 × SKU 단위 재고
@@ -137,5 +137,5 @@
 - 수량 검사는 로트 행과 이 로트의 모든 재고 행(`inventory_lot_id` 오름차순)을 잠그고 같은 트랜잭션에서 한다. 품질 상태가 `DEFECTIVE`인 재고도 보유 수량에 포함되므로 폐기 전에 실사 조정으로 0으로 정리한다.
 - 처리자와 사유는 상태 이력(`entity_type = LOT`)에 `from`→`to`로 남긴다. 이력 조회 API는 없다.
 - 부수 효과: 비가용(`QUARANTINED`·`DISPOSED`·`EXPIRED`) 로트는 입고 반영·할당이 `LOT_NOT_AVAILABLE`로 거절되고 가용 수량이 0이다(기존 동작 그대로).
-- 알려진 한계: 같은 로트를 다른 구역에 처음 입고하는 요청이 폐기와 동시에 오면, 입고가 로트 상태를 읽은 뒤 폐기가 먼저 커밋될 수 있다. 입고 경로가 로트 행을 잠그지 않기 때문이며, 그 수량은 실사 조정으로 정리한다(성능 개선 단계에서 락 순서와 함께 재검토).
+- 동시성: 입고 반영·할당은 로트 행을 재고 행보다 먼저 잠그고 상태를 읽는다(로트 → 재고 행, 상태 변경과 같은 순서). 그래서 격리·폐기와 겹쳐도 격리·폐기된 로트에 할당하거나 입고 수량을 쌓지 않는다. 이전에는 입고·할당이 로트를 잠그지 않아 MySQL에서 그런 경우가 생겼다([`performance/concurrency-locks.md`](../performance/concurrency-locks.md) 4-1-2, #379에서 수정).
 

@@ -35,6 +35,14 @@ public class InventoryLotPersistenceAdapter implements InventoryLotRepository {
     }
 
     @Override
+    public List<Long> findLotIdsByIds(Collection<Long> inventoryLotIds) {
+        if (inventoryLotIds == null || inventoryLotIds.isEmpty()) {
+            return List.of();
+        }
+        return inventoryLotJpaRepository.findLotIdsByIds(inventoryLotIds);
+    }
+
+    @Override
     public Optional<InventoryLot> findByIdForUpdate(Long inventoryLotId) {
         return inventoryLotJpaRepository.findByIdForUpdate(inventoryLotId).map(InventoryLotJpaEntity::toDomain);
     }

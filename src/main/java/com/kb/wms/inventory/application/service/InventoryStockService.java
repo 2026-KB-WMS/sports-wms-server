@@ -36,8 +36,10 @@ import lombok.RequiredArgsConstructor;
  * 입고·출고 도메인이 재고 수량을 바꾸는 유일한 경로.
  *
  * <p>호출자의 트랜잭션에 참여하며, 명령을 순서대로 처리하다 하나라도 실패하면 예외로 트랜잭션 전체가 롤백된다
- * (all-or-nothing). 잠금 순서는 구역 행(section_id 오름차순) → 재고 행(inventory_lot_id 오름차순)으로
- * 입고·출고 모두 고정해 교착을 막는다.
+ * (all-or-nothing). 잠금 순서는 구역 행(section_id 오름차순) → 로트 행(lot_id 오름차순) → 재고 행(inventory_lot_id
+ * 오름차순)으로 고정해 교착을 막는다. 경로마다 필요한 것만 잠근다(할당은 로트 → 재고 행, 피킹은 구역 → 재고 행).
+ * 로트 상태를 확인하는 경로(입고 반영·할당)는 로트를 잠근 뒤 읽는다. 락 없이 읽으면 MySQL에서 트랜잭션 앞부분의
+ * 스냅샷을 봐 격리·폐기 전 상태로 판단한다(#379).
  */
 @Service
 @RequiredArgsConstructor
@@ -62,12 +64,12 @@ public class InventoryStockService implements InventoryStockUseCase {
                         .thenComparing(StockReceiveCommand::lotId))
                 .toList();
         sectionCapacityPort.lock(ordered.stream().map(StockReceiveCommand::sectionId).toList());
+        Map<Long, Lot> lots = lockLots(ordered.stream().map(StockReceiveCommand::lotId).toList());
 
         List<InventoryLot> results = new ArrayList<>();
         for (StockReceiveCommand command : ordered) {
             requirePositive(command.quantity(), "입고 수량");
-            Lot lot = lotRepository.findById(command.lotId())
-                    .orElseThrow(() -> new BusinessException(InventoryErrorCode.LOT_NOT_FOUND));
+            Lot lot = requireLot(lots, command.lotId());
             if (!lot.isAvailable()) {
                 throw new BusinessException(InventoryErrorCode.LOT_NOT_AVAILABLE);
             }
@@ -101,12 +103,14 @@ public class InventoryStockService implements InventoryStockUseCase {
      */
     @Override
     public List<StockLotView> allocate(List<StockQuantityCommand> commands) {
-        Map<Long, InventoryLot> locked = lockAll(commands.stream().map(StockQuantityCommand::inventoryLotId).toList());
+        List<Long> inventoryLotIds = commands.stream().map(StockQuantityCommand::inventoryLotId).toList();
+        // 로트를 재고 행보다 먼저 잠근다(로트 상태 변경과 같은 순서). 로트 ID만 읽어 재고 행이 영속성 컨텍스트에 남지 않게 한다.
+        Map<Long, Lot> lots = lockLots(inventoryLotRepository.findLotIdsByIds(inventoryLotIds));
+        Map<Long, InventoryLot> locked = lockAll(inventoryLotIds);
         for (StockQuantityCommand command : commands) {
             requirePositive(command.quantity(), "할당 수량");
             InventoryLot inventoryLot = locked.get(command.inventoryLotId());
-            Lot lot = lotRepository.findById(inventoryLot.getLotId())
-                    .orElseThrow(() -> new BusinessException(InventoryErrorCode.LOT_NOT_FOUND));
+            Lot lot = requireLot(lots, inventoryLot.getLotId());
             if (!lot.isAvailable()) {
                 throw new BusinessException(InventoryErrorCode.LOT_NOT_AVAILABLE);
             }
@@ -195,6 +199,20 @@ public class InventoryStockService implements InventoryStockUseCase {
                             InventoryErrorCode.INVENTORY_NOT_FOUND.getDefaultMessage() + " (재고 " + id + ")");
                 });
         return locked;
+    }
+
+    /** 중복을 제거한 로트 ID를 오름차순으로 잠근다. 없는 로트는 사용하는 곳({@link #requireLot})에서 LOT_NOT_FOUND. */
+    private Map<Long, Lot> lockLots(List<Long> lotIds) {
+        return lotRepository.findAllByIdsForUpdate(lotIds.stream().distinct().sorted().toList()).stream()
+                .collect(Collectors.toMap(Lot::getLotId, Function.identity()));
+    }
+
+    private static Lot requireLot(Map<Long, Lot> lots, Long lotId) {
+        Lot lot = lots.get(lotId);
+        if (lot == null) {
+            throw new BusinessException(InventoryErrorCode.LOT_NOT_FOUND);
+        }
+        return lot;
     }
 
     private List<StockLotView> toViews(List<InventoryLot> lots) {

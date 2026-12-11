@@ -26,6 +26,9 @@ public interface InventoryLotRepository {
      */
     Optional<Long> findSectionIdById(Long inventoryLotId);
 
+    /** 재고 행들의 로트 ID만 읽는다(중복 제거). 로트를 재고 행보다 먼저 잠그려고 쓴다. 이유는 {@link #findSectionIdById}와 같다. */
+    List<Long> findLotIdsByIds(Collection<Long> inventoryLotIds);
+
     /**
      * 여러 행을 inventory_lot_id 오름차순으로 잠근다(교착 방지). 없는 ID는 결과에서 빠진다.
      */
