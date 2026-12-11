@@ -23,7 +23,7 @@
 | inbound | `InboundService` (입고 취소), `InboundInspectService` (검수) | 입고 1건만 (발주서·로트는 잠금 없이 조회) | - |
 | inbound | `PurchaseOrderService` (확정·취소 등 4곳) | 발주서, 라인 또는 공급사 주문 | 발주서 → 라인 / 발주서 → 공급사 주문 (입고는 존재 여부만 읽고 잠그지 않음) |
 | inventory | `InventoryStockService` (입고 반영) | 구역(ID 오름차순 일괄) → 재고 행(섹션+로트 단건) | **구역 → 재고** (§4-1) |
-| inventory | `InventoryStockService` (예약·해제) | 재고 여러 건(ID 오름차순 일괄). 구역은 잠그지 않음 | ([ADR-006](../adr/006-inventory-pessimistic-lock.md)) |
+| inventory | `InventoryStockService` (예약·해제) | 재고 여러 건(ID 오름차순 일괄). 수용량을 바꾸지 않아 구역은 잠그지 않음(#378에서 확정) | 재고만 ([ADR-006](../adr/006-inventory-pessimistic-lock.md) 개정) |
 | inventory | `InventoryStockService` (출고 `ship`) | 구역(ID 오름차순) → 재고 여러 건(ID 오름차순 일괄) | 구역 → 재고 (입고 반영과 같은 순서) |
 | inventory | `InventoryAdjustmentService` | 구역 → 재고 1건 (수용량 증감) | 구역 → 재고 (#357에서 변경, §4-1) |
 | inventory | `LotService` (상태 변경) | 로트 → 그 로트의 재고 행 전체(ID 오름차순) | 로트 → 재고 행 |
@@ -89,6 +89,7 @@
 - **입고.** 모든 경로가 발주서를 먼저 잠근다(입고 완료는 입고 → 발주서). 발주서 취소는 입고를 잠그지 않고 존재만 읽는다.
 - **구역 ↔ 창고.** 수정·활성화는 구역 → 창고, 등록·창고 수정은 창고만, 창고 비활성화는 구역만 잠가서 반대 순서 쌍이 없다.
 - **여러 행을 한 번에 잠글 때.** 재고, 할당, 구역, 공급사 주문은 ID 오름차순이다.
+- **할당·해제는 재고 행만 (#378).** `allocate`·`release`는 재고 행을 쥔 채 다른 락을 기다리지 않아 구역 → 재고 경로와 순환하지 않는다. 구역 잠금을 넣지 않기로 확정했다([ADR-006](../adr/006-inventory-pessimistic-lock.md) 개정).
 
 ### 4-3. 아직 안 본 것
 

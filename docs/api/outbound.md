@@ -19,7 +19,7 @@
 - 모든 상태 변경과 사유는 `StatusHistory`에 기록한다(`entity_type`은 `OUTBOUND`, `STOCK_ALLOCATION`). 응답의 `cancelReason`은 이 이력에서 읽는다.
 - 출고에는 창고 컬럼이 없다. 창고 기준 조회·권한은 지점 발주의 `warehouse_id`를 쓴다.
 - 발주 항목 `shipped_quantity`는 피킹 완료에서 누적하고, 항목 상태(`PARTIALLY_SHIPPED`·`COMPLETED`)는 배송 완료에서 전환한다(2026-10-05 결정, [domain/outbound.md](../domain/outbound.md) "결정·미결" 1번). Notion은 이 시점을 문서마다 다르게 적고 있다.
-- 락 순서와 할당·해제의 구역 잠금은 성능 개선 때 정한다(보류, [domain/outbound.md](../domain/outbound.md) "결정·미결" 2번).
+- 할당·해제는 구역을 잠그지 않고 재고 행만 잠근다. Notion `POST /allocations` 명세의 "구역 → 재고 행" 문구와 달랐고, 2026-12-11에 이 동작으로 확정했다([domain/outbound.md](../domain/outbound.md) "결정·미결" 2번, [ADR-006](../adr/006-inventory-pessimistic-lock.md) 개정).
 - 출고 번호는 서버가 `OB-YYYYMMDD-일련번호(4자리)`로 채번한다(번호표 행을 잠그고 올려 채번([ADR-034](../adr/034-document-no-sequence.md)), 요청으로 받지 않음). 컬럼은 `outbound_no VARCHAR(30)`(UNIQUE)이고 출고 `note`는 `VARCHAR(500)`이다. UNIQUE 제약은 안전망으로 남아, 겹치면 409 `DUPLICATE_OUTBOUND_NO`로 응답한다.
 - 400 `errors`(필드별 사유)는 요청 바디 검증 실패에만 채워진다. 피킹 완료의 개수·ID 불일치·중복·할당 수량 초과와 전량 부족 `INSUFFICIENT_STOCK`의 SKU별 요청·가용 수량은 공통 `BusinessException`이 `errors`를 지원하지 않아 메시지로만 내려간다. 배열로 노출할지는 공통 예외 개선 때 정한다. 일부만 할당된 성공 응답은 `shortages[]`로 구조화해 내려간다.
 - 목록의 존재하지 않는 `storeOrderId`·`warehouseId`·`skuId` 필터는 404가 아니라 빈 목록을 돌려준다(보류).
@@ -140,7 +140,7 @@
   - 항목마다 `StockAllocation.picked_quantity`와 `status=PICKED`, `OutboundLine.shipped_quantity=pickedQuantity`, `confirmed_unit_supply_price`(발주 항목 `requested_unit_supply_price` 스냅샷, 없으면 SKU 현재 공급 단가)를 채우고, 발주 항목의 `allocated_quantity`를 할당 수량만큼 줄이고 `shipped_quantity`를 `pickedQuantity`만큼 늘린다.
   - 마지막으로 출고를 `PICKED`로 바꾼다.
   - 부족분(`shortageQuantity` = 할당 − 피킹)의 예약은 풀려 다시 가용 재고가 되고, 발주 항목에는 미출고 수량이 남아 `POST /allocations`로 다시 할당해 후속 출고로 이어갈 수 있다. 실물 부족·파손의 재고 반영은 `POST /inventory/adjustments`로 정리한다.
-  - 락 순서는 구역(`section_id` 오름차순) → 재고 행(`inventory_lot_id` 오름차순)이며 발주 행 위치는 [domain/outbound.md](../domain/outbound.md) 참고. `StatusHistory`에 출고(`PICKING` → `PICKED`)와 할당(`ALLOCATED` → `PICKED`)을 기록한다.
+  - 락 순서는 발주 헤더 → 출고 → 할당 → 발주 항목 → 구역(`section_id` 오름차순) → 재고 행(`inventory_lot_id` 오름차순)이다([domain/outbound.md](../domain/outbound.md) "결정·미결" 2번). `StatusHistory`에 출고(`PICKING` → `PICKED`)와 할당(`ALLOCATED` → `PICKED`)을 기록한다.
 
 ## PATCH /outbounds/{outboundId}/ship (P1)
 
