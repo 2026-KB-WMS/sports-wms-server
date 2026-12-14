@@ -70,6 +70,37 @@ public interface StockAllocationQueryJpaRepository extends Repository<StockAlloc
                                         @Param("warehouseIds") Collection<Long> warehouseIds,
                                         Pageable pageable);
 
+    /**
+     * 목록 1단계: 배정 ID만 뽑는다. 배정과 발주 항목·발주만 읽어 정렬·LIMIT을 끝낸다(SKU·로트 조인 없음).
+     * 정렬은 {@code a.*}이고 검색어가 없을 때만 쓴다. 상세 필드는 {@link #findSummariesByIds}가 채운다.
+     */
+    @Query("""
+            select a.allocationId
+            from StockAllocationJpaEntity a
+            join StoreOrderLineJpaEntity sl on sl.storeOrderLineId = a.storeOrderLineId
+            join StoreOrderJpaEntity o on o.storeOrderId = sl.storeOrderId
+            where (:storeOrderId is null or o.storeOrderId = :storeOrderId)
+              and (:warehouseId is null or o.warehouseId = :warehouseId)
+              and (:scoped = false or o.warehouseId in :warehouseIds)
+              and (:skuId is null or sl.skuId = :skuId)
+              and (:status is null or a.status = :status)
+            """)
+    Page<Long> searchIds(@Param("storeOrderId") Long storeOrderId,
+                         @Param("warehouseId") Long warehouseId,
+                         @Param("skuId") Long skuId,
+                         @Param("status") AllocationStatus status,
+                         @Param("scoped") boolean scoped,
+                         @Param("warehouseIds") Collection<Long> warehouseIds,
+                         Pageable pageable);
+
+    /** 발주·SKU·창고 조건이 없을 때의 1단계. 배정 테이블만 읽어 조인 비용(건수 쿼리 포함)을 없앤다. */
+    @Query("""
+            select a.allocationId
+            from StockAllocationJpaEntity a
+            where (:status is null or a.status = :status)
+            """)
+    Page<Long> searchIdsByStatus(@Param("status") AllocationStatus status, Pageable pageable);
+
     @Query("""
             select new com.kb.wms.outbound.application.port.in.result.StockAllocationSummary(
                 a.allocationId, o.storeOrderId, o.orderNo, a.storeOrderLineId, o.warehouseId,

@@ -1,9 +1,13 @@
 package com.kb.wms.inventory.adapter.out.persistence;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
@@ -47,9 +51,25 @@ public class InventoryQueryPersistenceAdapter implements InventoryQueryRepositor
 
     @Override
     public PageResult<InventorySkuSummary> findSkuSummaries(InventorySearchCondition condition, PageCondition page) {
+        Pageable pageable = PageAdapter.toPageable(page);
+        boolean scoped = scoped(condition.warehouseIds());
+        // 정렬이 SKU 컬럼(s.*)뿐이면 SKU를 정렬순으로 먼저 고르고 그 SKU만 합산한다. 수량 합계 정렬은 기존 한 번에 조회.
+        if (pageable.getSort().stream().allMatch(o -> o.getProperty().startsWith("s."))) {
+            Page<Long> idPage = inventoryLotJpaRepository.findSkuIdsWithStock(
+                    condition.skuId(), condition.warehouseId(), scoped, scopeIds(condition.warehouseIds()),
+                    keyword(condition.keyword()), pageable);
+            List<InventorySkuSummary> ordered = List.of();
+            if (!idPage.isEmpty()) {
+                Map<Long, InventorySkuSummary> byId = inventoryLotJpaRepository.findSkuSummariesByIds(
+                        idPage.getContent(), condition.warehouseId(), scoped, scopeIds(condition.warehouseIds()))
+                        .stream().collect(Collectors.toMap(InventorySkuSummary::skuId, Function.identity()));
+                ordered = idPage.getContent().stream().map(byId::get).toList();
+            }
+            return PageAdapter.toPageResult(new PageImpl<>(ordered, pageable, idPage.getTotalElements()), page);
+        }
         return PageAdapter.toPageResult(inventoryLotJpaRepository.findSkuSummaries(
-                condition.skuId(), condition.warehouseId(), scoped(condition.warehouseIds()),
-                scopeIds(condition.warehouseIds()), keyword(condition.keyword()), PageAdapter.toPageable(page)), page);
+                condition.skuId(), condition.warehouseId(), scoped,
+                scopeIds(condition.warehouseIds()), keyword(condition.keyword()), pageable), page);
     }
 
     @Override
@@ -95,7 +115,44 @@ public class InventoryQueryPersistenceAdapter implements InventoryQueryRepositor
     @Override
     public PageResult<InventoryTransactionView> findTransactions(InventoryTransactionSearchCondition condition,
                                                                  PageCondition page) {
-        return PageAdapter.toPageResult(transactionPage(condition, PageAdapter.toPageable(page)), page);
+        Pageable pageable = PageAdapter.toPageable(page);
+        if (sortsOnTransactionColumnsOnly(pageable) && !hasSelectiveLotFilter(condition)) {
+            return PageAdapter.toPageResult(transactionPageByIds(condition, pageable), page);
+        }
+        return PageAdapter.toPageResult(transactionPage(condition, pageable), page);
+    }
+
+    /** 정렬이 거래 테이블 컬럼({@code t.*})뿐이면 ID 먼저 뽑는 두 단계 조회를 쓸 수 있다. */
+    private static boolean sortsOnTransactionColumnsOnly(Pageable pageable) {
+        return pageable.getSort().stream().allMatch(o -> o.getProperty().startsWith("t."));
+    }
+
+    /**
+     * SKU·로트·구역·재고 로트 조건은 결과를 크게 줄인다. 이때는 조인으로 좁힌 뒤 정렬하는 기존 쿼리가 훨씬 빠르다
+     * (SKU 조건에서 두 단계 조회는 created_at 인덱스를 처음부터 훑어 140초 걸렸다).
+     */
+    private static boolean hasSelectiveLotFilter(InventoryTransactionSearchCondition condition) {
+        return condition.skuId() != null || condition.lotId() != null || condition.sectionId() != null
+                || condition.inventoryLotId() != null;
+    }
+
+    private Page<InventoryTransactionView> transactionPageByIds(InventoryTransactionSearchCondition condition,
+                                                                Pageable pageable) {
+        boolean scoped = scoped(condition.warehouseIds());
+        boolean lotFiltered = scoped || condition.warehouseId() != null;
+        Page<Long> idPage = inventoryTransactionJpaRepository.findIds(
+                condition.inventoryLotId(), lotFiltered, condition.warehouseId(), scoped,
+                scopeIds(condition.warehouseIds()), condition.sectionId(), condition.skuId(),
+                condition.lotId(), condition.transactionType(), condition.referenceType(), condition.referenceId(),
+                condition.createdFrom(), condition.createdTo(), pageable);
+        if (idPage.isEmpty()) {
+            return new PageImpl<>(List.of(), pageable, idPage.getTotalElements());
+        }
+        Map<Long, InventoryTransactionView> byId = inventoryTransactionJpaRepository
+                .findViewsByIds(idPage.getContent()).stream()
+                .collect(Collectors.toMap(InventoryTransactionView::transactionId, Function.identity()));
+        List<InventoryTransactionView> ordered = idPage.getContent().stream().map(byId::get).toList();
+        return new PageImpl<>(ordered, pageable, idPage.getTotalElements());
     }
 
     @Override
