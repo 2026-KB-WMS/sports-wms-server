@@ -2,11 +2,14 @@
 # k6가 커넥션 풀·CPU·힙을 읽을 수 있게 /actuator/metrics를 연다(인증된 요청만 접근 가능).
 #
 #   docker-compose -f docker-compose.yml -f scripts/perf/docker-compose.perf.yml up -d app
+#   PERF_DB=wms_perf HIKARI_MAX=10 docker-compose -f ... up -d app   # 측정 전용 DB 사용
 services:
   app:
     environment:
       WMS_APILOG_SHOWQUERIES: "false"
       WMS_APILOG_SCREENSEPARATOR: "false"
       MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,metrics
+      # 접속할 DB 이름. 중규모·목표 규모 측정은 개발 데이터와 분리한 PERF_DB=wms_perf 를 쓴다(기본은 개발 DB wms)
+      SPRING_DATASOURCE_URL: "jdbc:mysql://mysql:3306/${PERF_DB:-wms}?serverTimezone=Asia/Seoul&characterEncoding=UTF-8"
       # 커넥션 풀 크기 비교용. 지정하지 않으면 HikariCP 기본값 10
       SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "${HIKARI_MAX:-10}"

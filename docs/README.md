@@ -28,6 +28,7 @@
 | 동시성 제어 현황 (락 목록, 유니크 제약으로 막는 곳, 테스트) | **레포** | [`performance/concurrency-locks.md`](performance/concurrency-locks.md) | 2026-11-15 작성. 기준은 코드. 순환 락 점검은 문서 §4 |
 | S4 동시성 정합성 MySQL 실행 결과 (수정 전후, 데드락) | **레포** | [`performance/s4-mysql-results.md`](performance/s4-mysql-results.md) | 2026-11-16 작성(#366). 실행은 `scripts/perf/s4_concurrency.py` |
 | S1 단건 조회 측정 결과 (k6, 소규모 데이터 기준선) | **레포** | [`performance/s1-results.md`](performance/s1-results.md) | 2026-12-14 작성(#386). 실행은 `scripts/perf/k6/s1_single_get.js` |
+| 목록 조회가 규모에서 느려지는 문제 (원인·개선 후보) | **레포** | [`performance/list-query-scale.md`](performance/list-query-scale.md) | 2026-12-14 작성(#388). 중규모에서 `/inventory/by-lot` 1페이지 2.5s |
 | ERD 데이터 사전 / ERD 개요 | Notion | WMS 문서 관리 | 도메인 구현 시 이전 검토. 컬럼 정의는 Flyway SQL이 실제 기준 |
 | 기능 명세, 유스케이스, 사용자별 요구사항, 비기능 명세, 프로젝트 개요, 화면 설계 | Notion | WMS 문서 관리 | 이전 계획 없음 (기획 문서) |
 | 개발 일정, [보류] 항목 | Notion | WMS 개발 일정 DB | 진행 관리용, 이전하지 않음 |
@@ -46,6 +47,6 @@ docs/
 ├── adr/               # 기술 결정 기록
 ├── api/               # 공통 규칙 + (이전된) 도메인별 API 명세
 ├── domain/            # 상태 전이, 권한, 부수 효과
-├── performance/       # N+1 개선 기록, 동시성 제어(락) 현황, S4 MySQL 결과, S1 측정 결과
+├── performance/       # N+1 개선 기록, 동시성 제어(락) 현황, S4 MySQL 결과, S1 측정 결과, 목록 조회 규모 문제
 └── scenario/          # e2e 시나리오(검증 흐름·시드 데이터)
 ```

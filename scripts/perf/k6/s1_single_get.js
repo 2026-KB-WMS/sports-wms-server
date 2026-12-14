@@ -55,6 +55,7 @@ export const options = {
     server_metrics: { executor: 'per-vu-iterations', vus: 1, iterations: 1, exec: 'serverMetrics', maxDuration: '24h' },
   },
   thresholds,
+  setupTimeout: '10m', // 중규모 이상에서는 목록 한 페이지가 2~3초라 ID 수집에 1분을 넘긴다
   summaryTrendStats: ['avg', 'med', 'p(95)', 'p(99)', 'max'],
 };
 
