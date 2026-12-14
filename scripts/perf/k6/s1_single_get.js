@@ -5,12 +5,14 @@
 //   k6 run -e ADMIN_PW=<비밀번호> -e VUS=10 -e DURATION=30s scripts/perf/k6/s1_single_get.js   # 스크립트 점검용
 //
 // 환경 변수: BASE_URL(http://localhost:8080) ADMIN_ID(admin) ADMIN_PW(필수) VUS(100) DURATION(5m)
+// 앱은 scripts/perf/docker-compose.perf.yml 로 띄운다(SQL 콘솔 출력 끔 + /actuator/metrics 열림).
 //
 // 대상 ID는 setup()에서 목록 API를 여러 페이지에 걸쳐 읽어 모은다. 첫 페이지만 쓰면 같은 행만
 // 반복 조회해 캐시 효과가 생기므로 전체 페이지에서 고르게 뽑는다.
 import http from 'k6/http';
 import { check, fail } from 'k6';
 import { Counter } from 'k6/metrics';
+import { pollServerMetrics } from './lib/server_metrics.js';
 
 const BASE = (__ENV.BASE_URL || 'http://localhost:8080') + '/api/v1';
 const ADMIN_ID = __ENV.ADMIN_ID || 'admin';
@@ -41,10 +43,16 @@ const thresholds = {
 };
 // 대상별 수치도 결과에 나오도록 빈 임계값(항상 통과)을 건다.
 for (const t of TARGETS) thresholds[`http_req_duration{target:${t.name}}`] = ['max>=0'];
+// 서버 자원 지표도 같은 방식으로 요약에 나오게 한다. avg·p(95)·max를 읽는다.
+for (const m of ['srv_hikari_active', 'srv_hikari_pending', 'srv_hikari_max', 'srv_process_cpu', 'srv_system_cpu', 'srv_heap_used_mb']) {
+  thresholds[m] = ['max>=0'];
+}
 
 export const options = {
   scenarios: {
     s1: { executor: 'constant-vus', vus: Number(__ENV.VUS || 100), duration: __ENV.DURATION || '5m' },
+    // 커넥션 풀·CPU·힙을 5초마다 읽는다(결과의 srv_* 지표). 부하 VU 수에는 포함되지 않는 별도 1 VU
+    server_metrics: { executor: 'per-vu-iterations', vus: 1, iterations: 1, exec: 'serverMetrics', maxDuration: '24h' },
   },
   thresholds,
   summaryTrendStats: ['avg', 'med', 'p(95)', 'p(99)', 'max'],
@@ -88,6 +96,17 @@ export function setup() {
     console.log(`${t.list}: ID ${ids.length}개 수집 (전체 ${first.json('data.pageInfo.totalElements')}건)`);
   }
   return { idsByList };
+}
+
+export function serverMetrics() {
+  pollServerMetrics(BASE.replace('/api/v1', ''), login(), durationSec(__ENV.DURATION || '5m'));
+}
+
+// 5m, 30s, 1h 같은 k6 duration 문자열을 초로 바꾼다(단일 단위만 지원).
+function durationSec(text) {
+  const m = /^(\d+)(s|m|h)$/.exec(text);
+  if (!m) fail(`DURATION은 30s, 5m, 1h 형식이어야 한다: ${text}`);
+  return Number(m[1]) * { s: 1, m: 60, h: 3600 }[m[2]];
 }
 
 let token = null;
