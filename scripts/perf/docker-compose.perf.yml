@@ -1,0 +1,12 @@
+# 성능 측정용 앱 설정 덮어쓰기. 측정 전에 SQL 콘솔 출력을 끄고(켜 두면 서버가 멈춘다),
+# k6가 커넥션 풀·CPU·힙을 읽을 수 있게 /actuator/metrics를 연다(인증된 요청만 접근 가능).
+#
+#   docker-compose -f docker-compose.yml -f scripts/perf/docker-compose.perf.yml up -d app
+services:
+  app:
+    environment:
+      WMS_APILOG_SHOWQUERIES: "false"
+      WMS_APILOG_SCREENSEPARATOR: "false"
+      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,metrics
+      # 커넥션 풀 크기 비교용. 지정하지 않으면 HikariCP 기본값 10
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "${HIKARI_MAX:-10}"
