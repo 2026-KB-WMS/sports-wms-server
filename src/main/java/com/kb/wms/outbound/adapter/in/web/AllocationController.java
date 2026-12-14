@@ -1,6 +1,8 @@
 package com.kb.wms.outbound.adapter.in.web;
 
+import java.time.LocalDateTime;
 
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -77,13 +79,15 @@ public class AllocationController {
             @RequestParam(required = false) Long skuId,
             @RequestParam(required = false) AllocationStatus status,
             @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime allocatedFrom,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime allocatedTo,
             @RequestParam(required = false) Integer page,
             @RequestParam(required = false) Integer size,
             @RequestParam(required = false) String sort) {
         PageCondition pageCondition = PageCondition.of(page, size, sort, LIST_SORT);
         return ApiResponse.ok(PageResponse.of(
                 stockAllocationUseCase.searchAllocations(StockAllocationSearchCondition.unscoped(
-                        storeOrderId, warehouseId, skuId, status, keyword), pageCondition, principal),
+                        storeOrderId, warehouseId, skuId, status, keyword, allocatedFrom, allocatedTo), pageCondition, principal),
                 StockAllocationItemResponse::from));
     }
 

@@ -15,6 +15,7 @@ import com.kb.wms.common.exception.BusinessException;
 import com.kb.wms.common.exception.ErrorCode;
 import com.kb.wms.common.paging.PageCondition;
 import com.kb.wms.common.paging.PageResult;
+import com.kb.wms.common.paging.PeriodRequirement;
 import com.kb.wms.common.security.AuthenticatedUser;
 import com.kb.wms.outbound.application.port.in.OutboundUseCase;
 import com.kb.wms.outbound.application.port.in.command.OutboundCancelCommand;
@@ -54,6 +55,10 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class OutboundService implements OutboundUseCase {
+
+    /** 진행 중인 상태만 볼 때는 기간 없이도 목록이 작아 기간 조건을 면제한다. */
+    private static final java.util.EnumSet<OutboundStatus> LIST_OPEN_STATUSES =
+            java.util.EnumSet.of(OutboundStatus.READY, OutboundStatus.PICKING, OutboundStatus.PICKED, OutboundStatus.SHIPPED);
 
     static final int NOTE_MAX_LENGTH = 500;
     static final int REASON_MAX_LENGTH = 500;
@@ -203,6 +208,9 @@ public class OutboundService implements OutboundUseCase {
                 && condition.createdFrom().isAfter(condition.createdTo())) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR, "조회 시작 일시가 종료 일시보다 늦을 수 없습니다.");
         }
+        PeriodRequirement.check(condition.createdFrom(), condition.createdTo(), PeriodRequirement.DOCUMENT_MAX_DAYS,
+                condition.storeOrderId() != null || LIST_OPEN_STATUSES.contains(condition.status()),
+                "createdFrom", "createdTo");
         return outboundQueryRepository.searchOutbounds(new OutboundSearchCondition(
                 condition.status(), condition.warehouseId(), condition.storeId(), condition.storeOrderId(),
                 condition.keyword(), condition.createdFrom(), condition.createdTo(), scope), page);

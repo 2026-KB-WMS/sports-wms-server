@@ -489,8 +489,8 @@ class StockAllocationServiceIntegrationTest {
         stockSkuB();
         useCase.allocate(new StockAllocateCommand(order, USER), HQ);
 
-        List<StockAllocationSummary> all = useCase.searchAllocations(StockAllocationSearchCondition.unscoped(order, null, null, null, null), AL_PAGE, HQ).items();
-        List<StockAllocationSummary> released = useCase.searchAllocations(StockAllocationSearchCondition.unscoped(order, null, null, AllocationStatus.RELEASED, null), AL_PAGE, HQ).items();
+        List<StockAllocationSummary> all = useCase.searchAllocations(StockAllocationSearchCondition.unscoped(order, null, null, null, null, null, null), AL_PAGE, HQ).items();
+        List<StockAllocationSummary> released = useCase.searchAllocations(StockAllocationSearchCondition.unscoped(order, null, null, AllocationStatus.RELEASED, null, null, null), AL_PAGE, HQ).items();
 
         assertThat(all).hasSize(3);
         assertThat(released).isEmpty();

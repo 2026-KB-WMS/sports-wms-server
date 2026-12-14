@@ -48,7 +48,7 @@ class SecurityConfigIntegrationTest {
 
     // 본사 관리자가 조회할 수 있는 임의의 업무 API
     private static final String BRANDS = "/api/v1/products/brands";
-    private static final String OPEN_ENDPOINT = "/api/v1/outbounds";
+    private static final String OPEN_ENDPOINT = "/api/v1/outbounds?createdFrom=2026-10-01T00:00:00&createdTo=2026-10-31T23:59:59";
 
     @Autowired
     private MockMvc mockMvc;

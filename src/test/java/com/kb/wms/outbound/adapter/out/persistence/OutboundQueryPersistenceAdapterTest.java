@@ -247,7 +247,7 @@ class OutboundQueryPersistenceAdapterTest {
         allocation(otherLineA, lotBusan, 2, NOW.plusHours(2));
 
         List<StockAllocationSummary> items = queryRepository.searchAllocations(
-                StockAllocationSearchCondition.unscoped(order, null, null, null, null), AL_PAGE).items();
+                StockAllocationSearchCondition.unscoped(order, null, null, null, null, null, null), AL_PAGE).items();
 
         assertThat(items).extracting(StockAllocationSummary::allocationId)
                 .containsExactly(newer.getAllocationId(), older.getAllocationId());
@@ -267,7 +267,7 @@ class OutboundQueryPersistenceAdapterTest {
         StockAllocation a5 = allocation(lineA, lotEarly, 5, NOW);
         StockAllocation a3 = allocation(lineA, lotLate, 3, NOW.plusHours(1));
         StockAllocation a2 = allocation(otherLineA, lotBusan, 2, NOW.plusHours(2));
-        StockAllocationSearchCondition all = StockAllocationSearchCondition.unscoped(null, null, null, null, null);
+        StockAllocationSearchCondition all = StockAllocationSearchCondition.unscoped(null, null, null, null, null, null, null);
 
         PageCondition byQuantity = TestPages.firstPage(
                 TestPages.order("a.allocatedQuantity", SortDirection.DESC), TestPages.order("a.allocationId", SortDirection.DESC));
@@ -293,10 +293,30 @@ class OutboundQueryPersistenceAdapterTest {
         allocation(otherLineA, lotBusan, 2, NOW.plusHours(2));
 
         PageResult<StockAllocationSummary> result = queryRepository.searchAllocations(
-                StockAllocationSearchCondition.unscoped(order, null, null, null, null), new PageCondition(1, 1, AL_PAGE.orders()));
+                StockAllocationSearchCondition.unscoped(order, null, null, null, null, null, null), new PageCondition(1, 1, AL_PAGE.orders()));
 
         assertThat(result.items()).hasSize(1);
         assertThat(result.totalElements()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("할당 목록은 할당 일시 기간으로 좁히고, 기간 안의 건수만 센다")
+    void searchAllocations_periodFilter() {
+        allocation(lineA, lotEarly, 5, NOW);
+        allocation(lineA, lotLate, 3, NOW.plusDays(1));
+        allocation(otherLineA, lotBusan, 2, NOW.plusDays(5));
+
+        PageResult<StockAllocationSummary> inPeriod = queryRepository.searchAllocations(
+                StockAllocationSearchCondition.unscoped(null, null, null, null, null, NOW.minusHours(1), NOW.plusDays(2)),
+                new PageCondition(1, 20, AL_PAGE.orders()));
+        PageResult<StockAllocationSummary> none = queryRepository.searchAllocations(
+                StockAllocationSearchCondition.unscoped(null, null, null, null, null, NOW.plusDays(10), NOW.plusDays(11)),
+                new PageCondition(1, 20, AL_PAGE.orders()));
+
+        assertThat(inPeriod.items()).hasSize(2);
+        assertThat(inPeriod.totalElements()).isEqualTo(2);
+        assertThat(none.items()).isEmpty();
+        assertThat(none.totalElements()).isZero();
     }
 
     @Test
@@ -335,18 +355,18 @@ class OutboundQueryPersistenceAdapterTest {
         allocationRepository.save(released);
         StockAllocation busanAllocation = allocation(otherLineA, lotBusan, 2, NOW.plusHours(3));
 
-        assertThat(ids(StockAllocationSearchCondition.unscoped(null, busan, null, null, null)))
+        assertThat(ids(StockAllocationSearchCondition.unscoped(null, busan, null, null, null, null, null)))
                 .containsExactly(busanAllocation.getAllocationId());
-        assertThat(ids(StockAllocationSearchCondition.unscoped(null, seoul, skuA, AllocationStatus.ALLOCATED, null)))
+        assertThat(ids(StockAllocationSearchCondition.unscoped(null, seoul, skuA, AllocationStatus.ALLOCATED, null, null, null)))
                 .containsExactly(a.getAllocationId());
-        assertThat(ids(StockAllocationSearchCondition.unscoped(null, null, null, AllocationStatus.RELEASED, null)))
+        assertThat(ids(StockAllocationSearchCondition.unscoped(null, null, null, AllocationStatus.RELEASED, null, null, null)))
                 .containsExactly(released.getAllocationId());
-        assertThat(ids(StockAllocationSearchCondition.unscoped(null, null, null, null, "lot-l")))
+        assertThat(ids(StockAllocationSearchCondition.unscoped(null, null, null, null, "lot-l", null, null)))
                 .containsExactly(released.getAllocationId());
-        assertThat(ids(StockAllocationSearchCondition.unscoped(null, null, null, null, "SO-20261005-0002")))
+        assertThat(ids(StockAllocationSearchCondition.unscoped(null, null, null, null, "SO-20261005-0002", null, null)))
                 .containsExactly(busanAllocation.getAllocationId());
-        assertThat(ids(StockAllocationSearchCondition.unscoped(null, null, skuB, null, null))).isEmpty();
-        assertThat(ids(StockAllocationSearchCondition.unscoped(null, null, null, null, "  "))).hasSize(3);
+        assertThat(ids(StockAllocationSearchCondition.unscoped(null, null, skuB, null, null, null, null))).isEmpty();
+        assertThat(ids(StockAllocationSearchCondition.unscoped(null, null, null, null, "  ", null, null))).hasSize(3);
     }
 
     private List<Long> ids(StockAllocationSearchCondition condition) {

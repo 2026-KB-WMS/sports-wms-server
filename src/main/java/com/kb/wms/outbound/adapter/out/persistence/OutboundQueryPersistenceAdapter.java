@@ -48,16 +48,17 @@ public class OutboundQueryPersistenceAdapter implements OutboundQueryRepository 
             boolean statusOnly = condition.storeOrderId() == null && condition.warehouseId() == null
                     && condition.skuId() == null && !scoped;
             Page<Long> idPage = statusOnly
-                    ? allocationQueryRepository.searchIdsByStatus(condition.status(), pageable)
+                    ? allocationQueryRepository.searchIdsByStatus(
+                            condition.status(), condition.allocatedFrom(), condition.allocatedTo(), pageable)
                     : allocationQueryRepository.searchIds(
                             condition.storeOrderId(), condition.warehouseId(), condition.skuId(), condition.status(),
-                            scoped, scopeIds(condition.warehouseIds()), pageable);
+                            condition.allocatedFrom(), condition.allocatedTo(), scoped, scopeIds(condition.warehouseIds()), pageable);
             return PageAdapter.toPageResult(inIdOrder(idPage, pageable,
                     allocationQueryRepository::findSummariesByIds, StockAllocationSummary::allocationId), page);
         }
         return PageAdapter.toPageResult(allocationQueryRepository.search(
                 condition.storeOrderId(), condition.warehouseId(), condition.skuId(), condition.status(),
-                keyword, scoped, scopeIds(condition.warehouseIds()), pageable), page);
+                keyword, condition.allocatedFrom(), condition.allocatedTo(), scoped, scopeIds(condition.warehouseIds()), pageable), page);
     }
 
     /** ID 페이지의 순서대로 상세 행을 맞춰 같은 총 개수의 페이지로 돌려준다. */

@@ -17,6 +17,7 @@ import com.kb.wms.common.exception.BusinessException;
 import com.kb.wms.common.exception.ErrorCode;
 import com.kb.wms.common.paging.PageCondition;
 import com.kb.wms.common.paging.PageResult;
+import com.kb.wms.common.paging.PeriodRequirement;
 import com.kb.wms.common.security.AuthenticatedUser;
 import com.kb.wms.statushistory.application.port.in.StatusHistoryUseCase;
 import com.kb.wms.storeorder.application.port.in.StoreOrderUseCase;
@@ -67,6 +68,10 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class StoreOrderService implements StoreOrderUseCase {
+
+    /** 진행 중인 상태만 볼 때는 기간 없이도 목록이 작아 기간 조건을 면제한다. */
+    private static final java.util.EnumSet<StoreOrderStatus> LIST_OPEN_STATUSES =
+            java.util.EnumSet.of(StoreOrderStatus.REQUESTED, StoreOrderStatus.APPROVED, StoreOrderStatus.ASSIGNED, StoreOrderStatus.ON_HOLD);
 
     private static final int NOTE_MAX_LENGTH = 1000;
     private static final int REASON_MAX_LENGTH = 500;
@@ -156,6 +161,8 @@ public class StoreOrderService implements StoreOrderUseCase {
                 && condition.requestedFrom().isAfter(condition.requestedTo())) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR, "요청 시작 일시는 종료 일시보다 늦을 수 없습니다.");
         }
+        PeriodRequirement.check(condition.requestedFrom(), condition.requestedTo(), PeriodRequirement.DOCUMENT_MAX_DAYS,
+                LIST_OPEN_STATUSES.contains(condition.status()), "requestedFrom", "requestedTo");
         if (condition.storeId() != null) {
             storeAvailabilityPort.requireExists(condition.storeId());
         }

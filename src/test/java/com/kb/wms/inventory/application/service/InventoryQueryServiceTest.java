@@ -41,6 +41,8 @@ import com.kb.wms.inventory.exception.InventoryErrorCode;
 
 @ExtendWith(MockitoExtension.class)
 class InventoryQueryServiceTest {
+    private static final java.time.LocalDateTime P_FROM = java.time.LocalDateTime.of(2026, 10, 1, 0, 0);
+    private static final java.time.LocalDateTime P_TO = java.time.LocalDateTime.of(2026, 10, 7, 23, 59, 59);
 
     private static final PageCondition SECTION_PAGE = TestPages.firstPage(TestPages.order("ws.sectionCode", SortDirection.ASC), TestPages.order("ws.sectionId", SortDirection.ASC), TestPages.order("s.skuId", SortDirection.ASC));
 
@@ -175,7 +177,7 @@ class InventoryQueryServiceTest {
     @DisplayName("referenceId만 지정하고 referenceType을 지정하지 않으면 VALIDATION_ERROR 예외를 던진다")
     void getTransactions_referenceIdWithoutType() {
         InventoryTransactionSearchCondition condition = InventoryTransactionSearchCondition.unscoped(
-                null, null, null, null, null, null, null, 5L, null, null);
+                null, null, null, null, null, null, null, 5L, P_FROM, P_TO);
 
         assertThatThrownBy(() -> inventoryQueryService.getTransactions(condition, TX_PAGE, HQ))
                 .isInstanceOf(BusinessException.class)
@@ -187,7 +189,7 @@ class InventoryQueryServiceTest {
     @DisplayName("존재하지 않는 lotId로 이력을 조회하면 LOT_NOT_FOUND 예외를 던진다")
     void getTransactions_lotNotFound() {
         InventoryTransactionSearchCondition condition = InventoryTransactionSearchCondition.unscoped(
-                null, null, null, null, 999L, null, null, null, null, null);
+                null, null, null, null, 999L, null, null, null, P_FROM, P_TO);
         when(lotRepository.existsById(999L)).thenReturn(false);
 
         assertThatThrownBy(() -> inventoryQueryService.getTransactions(condition, TX_PAGE, HQ))
@@ -201,7 +203,7 @@ class InventoryQueryServiceTest {
     void getTransactionsOf_notFound() {
         when(inventoryQueryRepository.findDetail(999L)).thenReturn(Optional.empty());
         InventoryTransactionSearchCondition condition = InventoryTransactionSearchCondition.unscoped(
-                999L, null, null, null, null, null, null, null, null, null);
+                999L, null, null, null, null, null, null, null, P_FROM, P_TO);
 
         assertThatThrownBy(() -> inventoryQueryService.getTransactionsOf(999L, condition, HQ))
                 .isInstanceOf(BusinessException.class)
@@ -230,14 +232,14 @@ class InventoryQueryServiceTest {
         when(inventoryQueryRepository.findLotViews(new InventoryLotSearchCondition(
                 null, null, null, null, null, null, null, scope))).thenReturn(List.of());
         when(inventoryQueryRepository.findTransactions(new InventoryTransactionSearchCondition(
-                null, null, null, null, null, null, null, null, null, null, scope), TX_PAGE)).thenReturn(TestPages.resultOf(List.of()));
+                null, null, null, null, null, null, null, null, P_FROM, P_TO, scope), TX_PAGE)).thenReturn(TestPages.resultOf(List.of()));
 
         inventoryQueryService.getInventories(InventorySearchCondition.unscoped(null, null, null), SKU_PAGE, manager);
         inventoryQueryService.getLowStock(LowStockSearchCondition.unscoped(null, null), manager);
         inventoryQueryService.getInventoriesByLot(
                 InventoryLotSearchCondition.unscoped(null, null, null, null, null, null, null), manager);
         inventoryQueryService.getTransactions(InventoryTransactionSearchCondition.unscoped(
-                null, null, null, null, null, null, null, null, null, null), TX_PAGE, manager);
+                null, null, null, null, null, null, null, null, P_FROM, P_TO), TX_PAGE, manager);
 
         verify(inventoryQueryRepository).findSkuSummaries(new InventorySearchCondition(null, null, null, scope), SKU_PAGE);
     }
@@ -299,7 +301,7 @@ class InventoryQueryServiceTest {
         assertThatThrownBy(() -> inventoryQueryService.getInventoriesByLot(InventoryLotSearchCondition.unscoped(null, null, 7L, null, null, null, null), manager))
                 .isInstanceOf(BusinessException.class)
                 .extracting(e -> ((BusinessException) e).getErrorCode()).isEqualTo(ErrorCode.FORBIDDEN);
-        assertThatThrownBy(() -> inventoryQueryService.getTransactions(InventoryTransactionSearchCondition.unscoped(null, null, 7L, null, null, null, null, null, null, null), TX_PAGE, manager))
+        assertThatThrownBy(() -> inventoryQueryService.getTransactions(InventoryTransactionSearchCondition.unscoped(null, null, 7L, null, null, null, null, null, P_FROM, P_TO), TX_PAGE, manager))
                 .isInstanceOf(BusinessException.class)
                 .extracting(e -> ((BusinessException) e).getErrorCode()).isEqualTo(ErrorCode.FORBIDDEN);
         verify(inventoryQueryRepository, never()).findLotViews(org.mockito.ArgumentMatchers.any());
@@ -313,7 +315,7 @@ class InventoryQueryServiceTest {
         assertThatThrownBy(() -> inventoryQueryService.getInventory(1L, manager))
                 .isInstanceOf(BusinessException.class)
                 .extracting(e -> ((BusinessException) e).getErrorCode()).isEqualTo(ErrorCode.FORBIDDEN);
-        assertThatThrownBy(() -> inventoryQueryService.getTransactionsOf(1L, InventoryTransactionSearchCondition.unscoped(1L, null, null, null, null, null, null, null, null, null), manager))
+        assertThatThrownBy(() -> inventoryQueryService.getTransactionsOf(1L, InventoryTransactionSearchCondition.unscoped(1L, null, null, null, null, null, null, null, P_FROM, P_TO), manager))
                 .isInstanceOf(BusinessException.class)
                 .extracting(e -> ((BusinessException) e).getErrorCode()).isEqualTo(ErrorCode.FORBIDDEN);
         verify(inventoryQueryRepository, never()).findTransactions(org.mockito.ArgumentMatchers.any());

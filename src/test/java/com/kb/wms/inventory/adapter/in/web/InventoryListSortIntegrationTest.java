@@ -66,7 +66,8 @@ class InventoryListSortIntegrationTest {
     @DisplayName("재고 이력 목록은 허용된 모든 정렬 필드로 조회된다")
     void transactions_allSortFields() {
         forEachSort(InventoryController.TRANSACTION_SORT, page -> inventoryQueryUseCase.getTransactions(
-                InventoryTransactionSearchCondition.unscoped(null, null, null, null, null, null, null, null, null, null),
+                InventoryTransactionSearchCondition.unscoped(null, null, null, null, null, null, null, null,
+                        java.time.LocalDateTime.of(2026, 10, 1, 0, 0), java.time.LocalDateTime.of(2026, 10, 7, 23, 59, 59)),
                 page, HQ));
     }
 
