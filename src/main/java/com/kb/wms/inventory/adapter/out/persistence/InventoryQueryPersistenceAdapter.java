@@ -51,9 +51,25 @@ public class InventoryQueryPersistenceAdapter implements InventoryQueryRepositor
 
     @Override
     public PageResult<InventorySkuSummary> findSkuSummaries(InventorySearchCondition condition, PageCondition page) {
+        Pageable pageable = PageAdapter.toPageable(page);
+        boolean scoped = scoped(condition.warehouseIds());
+        // 정렬이 SKU 컬럼(s.*)뿐이면 SKU를 정렬순으로 먼저 고르고 그 SKU만 합산한다. 수량 합계 정렬은 기존 한 번에 조회.
+        if (pageable.getSort().stream().allMatch(o -> o.getProperty().startsWith("s."))) {
+            Page<Long> idPage = inventoryLotJpaRepository.findSkuIdsWithStock(
+                    condition.skuId(), condition.warehouseId(), scoped, scopeIds(condition.warehouseIds()),
+                    keyword(condition.keyword()), pageable);
+            List<InventorySkuSummary> ordered = List.of();
+            if (!idPage.isEmpty()) {
+                Map<Long, InventorySkuSummary> byId = inventoryLotJpaRepository.findSkuSummariesByIds(
+                        idPage.getContent(), condition.warehouseId(), scoped, scopeIds(condition.warehouseIds()))
+                        .stream().collect(Collectors.toMap(InventorySkuSummary::skuId, Function.identity()));
+                ordered = idPage.getContent().stream().map(byId::get).toList();
+            }
+            return PageAdapter.toPageResult(new PageImpl<>(ordered, pageable, idPage.getTotalElements()), page);
+        }
         return PageAdapter.toPageResult(inventoryLotJpaRepository.findSkuSummaries(
-                condition.skuId(), condition.warehouseId(), scoped(condition.warehouseIds()),
-                scopeIds(condition.warehouseIds()), keyword(condition.keyword()), PageAdapter.toPageable(page)), page);
+                condition.skuId(), condition.warehouseId(), scoped,
+                scopeIds(condition.warehouseIds()), keyword(condition.keyword()), pageable), page);
     }
 
     @Override
