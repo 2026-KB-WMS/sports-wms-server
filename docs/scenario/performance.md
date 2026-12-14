@@ -195,6 +195,7 @@ k6 결과와 함께 같은 시간 구간의 다음을 저장한다.
 
 | 2026-12-14 | S1 단건 조회 | 소규모(SKU 1천) | 로컬 PC 한 대(8코어), 앱·DB docker, k6 동일 PC | 단건 388ms / 546ms, `/details` 315ms / 432ms | 0% | 합격(기준선) | 100 VU 5분, SQL 콘솔 출력 끔. [`s1-results.md`](../performance/s1-results.md) |
 | 2026-12-14 | S1 단건 조회 | 중규모(SKU 5만, 이력 1,020만) | 로컬 PC 한 대(8코어), MySQL 버퍼 풀 128MB, k6 동일 PC | 단건 411ms / 583ms, `/details` 334ms / 460ms | 0% | 합격(소규모 대비 열화 없음) | 100 VU 5분. 목록 1페이지가 2~3초로 느려짐(S2에서 확인). [`s1-results.md`](../performance/s1-results.md) |
+| 2026-12-14 | S2 목록 조회 | 중규모(SKU 5만, 이력 1,020만, 지점 발주 20만, 배정 51만) | 로컬 PC 한 대(8코어), MySQL 버퍼 풀 128MB, k6 동일 PC | 50 VU 5분: `/inbounds` 47.6s / 53.2s, `/purchase-orders` 21.9s / 28.9s, `/products/skus` 4.8s / 5.8s. 1 VU 점검: 8개 목록이 1페이지만으로 기준 초과 | `/inbounds` 3.8% | 불합격 | 업무 문서 건수는 가정. [`s2-results.md`](../performance/s2-results.md) |
 
 ## 9. 미결 — 사용자 결정 필요
 
