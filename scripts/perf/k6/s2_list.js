@@ -57,6 +57,24 @@ const TARGETS = {
 const cfg = TARGETS[TARGET];
 if (!cfg) fail(`TARGET은 ${Object.keys(TARGETS).join(', ')} 중 하나여야 한다: ${TARGET}`);
 
+// 시간 기록 목록은 기간이 필수다(업무 문서 최대 92일, 재고 이력 최대 7일). 최근 기간을 모든 변형에 붙인다.
+const PERIODS = {
+  '/orders': ['requestedFrom', 'requestedTo', 89],
+  '/outbounds': ['createdFrom', 'createdTo', 89],
+  '/allocations': ['allocatedFrom', 'allocatedTo', 89],
+  '/inbounds': ['arrivedFrom', 'arrivedTo', 89],
+  '/purchase-orders': ['createdFrom', 'createdTo', 89],
+  '/inventory/transactions': ['createdFrom', 'createdTo', 6],
+};
+
+function periodParams(path) {
+  const p = PERIODS[path];
+  if (!p) return {};
+  const iso = (d) => d.toISOString().slice(0, 19);
+  const now = new Date();
+  return { [p[0]]: iso(new Date(now.getTime() - p[2] * 86400000)), [p[1]]: iso(new Date(now.getTime() + 86400000)) };
+}
+
 const unexpected = new Counter('unexpected_status');
 const respItems = new Trend('resp_items'); // 응답 항목 수
 const respBytes = new Trend('resp_bytes'); // 응답 본문 바이트
@@ -120,7 +138,7 @@ export function setup() {
   // deep 변형의 페이지: 필터 없는 목록의 총 페이지 수를 한 번 읽어 80% 지점으로 정한다
   let deepPage = 1;
   if (cfg.paged && cfg.variants.some(([n]) => n === 'deep')) {
-    const res = http.get(`${BASE}${cfg.path}?size=${SIZE}&page=1`, auth(token));
+    const res = http.get(`${BASE}${cfg.path}?${query({ ...periodParams(cfg.path), size: SIZE, page: 1 })}`, auth(token));
     if (res.status !== 200) fail(`${cfg.path} 조회 실패 ${res.status}`);
     const totalPages = res.json('data.pageInfo.totalPages');
     deepPage = Math.max(1, Math.floor(totalPages * 0.8));
@@ -148,7 +166,7 @@ export default function (data) {
     loggedAt = Date.now();
   }
   const [name, filter] = cfg.variants[Math.floor(Math.random() * cfg.variants.length)];
-  const params = {};
+  const params = { ...periodParams(cfg.path) };
   for (const [k, v] of Object.entries(filter)) {
     params[k] = v === 'sku' ? data.skuIds[Math.floor(Math.random() * data.skuIds.length)] : v;
   }

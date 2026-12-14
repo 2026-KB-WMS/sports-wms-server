@@ -78,18 +78,34 @@ function spreadPages(totalPages) {
   return pages;
 }
 
+// 시간 기록 목록은 기간이 필수다(최대 92일). 최근 89일을 붙인다.
+const PERIOD_PARAMS = {
+  '/orders': ['requestedFrom', 'requestedTo'],
+  '/outbounds': ['createdFrom', 'createdTo'],
+  '/allocations': ['allocatedFrom', 'allocatedTo'],
+  '/inbounds': ['arrivedFrom', 'arrivedTo'],
+};
+
+function periodQuery(list) {
+  const p = PERIOD_PARAMS[list];
+  if (!p) return '';
+  const iso = (d) => d.toISOString().slice(0, 19);
+  const now = Date.now();
+  return `&${p[0]}=${iso(new Date(now - 89 * 86400000))}&${p[1]}=${iso(new Date(now + 86400000))}`;
+}
+
 export function setup() {
   if (!ADMIN_PW) fail('ADMIN_PW 환경 변수가 필요하다 (-e ADMIN_PW=...)');
   const token = login();
   const idsByList = {};
   for (const t of TARGETS) {
     if (idsByList[t.list]) continue;
-    const first = http.get(`${BASE}${t.list}?size=100&page=1`, auth(token));
+    const first = http.get(`${BASE}${t.list}?size=100&page=1${periodQuery(t.list)}`, auth(token));
     if (first.status !== 200) fail(`${t.list} 조회 실패 ${first.status}`);
     const totalPages = first.json('data.pageInfo.totalPages');
     const ids = [];
     for (const p of spreadPages(totalPages)) {
-      const res = p === 1 ? first : http.get(`${BASE}${t.list}?size=100&page=${p}`, auth(token));
+      const res = p === 1 ? first : http.get(`${BASE}${t.list}?size=100&page=${p}${periodQuery(t.list)}`, auth(token));
       for (const item of res.json('data.items')) ids.push(item[t.idField]);
     }
     if (ids.length === 0) fail(`${t.list}에 데이터가 없다. 시드를 먼저 실행한다.`);

@@ -783,7 +783,11 @@ def main():
         seed_bulk_store_orders(api, ctx, rng, args.store_orders)
         log('대량 데이터 추가 완료')
         return
-    if items_of(api.get('/purchase-orders', ctx['hq'])):
+    # 창고 발주 목록은 기간이 필수다(최대 92일). 방금 만든 데이터를 보려면 최근 구간이면 충분하다.
+    now = datetime.now()
+    period = 'createdFrom=%s&createdTo=%s' % (
+        (now - timedelta(days=60)).strftime('%Y-%m-%dT%H:%M:%S'), (now + timedelta(days=1)).strftime('%Y-%m-%dT%H:%M:%S'))
+    if items_of(api.get('/purchase-orders?' + period, ctx['hq'])):
         log('이미 발주가 있어 업무 흐름 데이터는 건너뜁니다. (처음부터 만들려면 DB를 초기화하세요)')
         return
 
