@@ -34,7 +34,8 @@
   - 범위를 벗어난 `page`·`size`, 허용되지 않은 `sort` 필드·방향·형식(정렬 기준 둘 이상 포함)은 400 `VALIDATION_ERROR`다.
   - 어떤 정렬이든 마지막에 ID를 첫 정렬과 같은 방향으로 붙여 순서를 고정한다(같은 값이 많아도 페이지 사이에 행이 겹치거나 빠지지 않는다).
   - 기본 정렬은 각 명세의 "정렬" 항목에 적는다.
-- 일시 범위 필터(`createdFrom`/`createdTo`, `arrivedFrom`/`arrivedTo`, `requestedFrom`/`requestedTo`)는 양 끝을 모두 포함한다(`>= from`, `<= to`). `expiringBefore`도 당일을 포함한다(`<=`).
+- **시간 기록 목록은 기간이 필수다**(2026-12-14, #394). 입고(`arrivedFrom`/`arrivedTo`), 출고·창고 발주·공급처 발주(`createdFrom`/`createdTo`), 재고 할당(`allocatedFrom`/`allocatedTo`), 지점 발주(`requestedFrom`/`requestedTo`)는 최대 92일, 재고 이력(`createdFrom`/`createdTo`)은 최대 7일이다. 시작·종료가 없거나 범위를 넘으면 400 `VALIDATION_ERROR`다. 특정 문서·상품을 ID로 좁힌 호출이나 진행 중 상태만 보는 호출은 기간 없이 허용한다(목록별 면제는 각 API 문서). 상한은 달력 기준이라 시작 날짜 0시부터 종료 날짜 23:59:59까지 7일 또는 92일이 들어간다.
+- 일시 범위 필터(`createdFrom`/`createdTo`, `arrivedFrom`/`arrivedTo`, `requestedFrom`/`requestedTo`, `allocatedFrom`/`allocatedTo`)는 양 끝을 모두 포함한다(`>= from`, `<= to`). `expiringBefore`도 당일을 포함한다(`<=`).
 - 도메인별 필터 파라미터(예: `skuId`, `sectionId`, `expiringBefore`)는 각 엔드포인트 명세의 "Query Parameters"에서 개별 정의하고, 여기서 정한 페이지네이션 파라미터 이름은 그대로 재사용한다.
 
 ## 응답 공통 규칙

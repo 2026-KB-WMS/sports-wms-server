@@ -16,6 +16,14 @@
 - **계층 분리**: 페이지 조건·결과는 Spring과 무관한 `PageCondition`·`PageResult`(`common.paging`)로 포트가 주고받는다. Spring Data의 `Pageable`·`Page`로의 변환은 영속성 어댑터의 `PageAdapter`(`common.persistence`)에서만 한다. 응답 포맷은 `common.response.PageResponse`다.
 - **전체 건수 쿼리**: 생성자 프로젝션이 `group by`나 집계를 쓰는 쿼리는 Spring Data가 건수 쿼리를 만들 수 없으므로 `countQuery`를 직접 적는다.
 
+## 개정 (2026-12-14, #394): 시간 기록 목록은 기간을 필수로 받는다
+중규모 데이터(재고 이력 1,020만 건, 업무 문서 5~20만 건)에서 목록의 총 건수 쿼리(`count`)가 전체 기간을 세느라 느렸다(이력 `count(*)` 4.5~7.6초). 총 건수는 화면이 "어디까지 봤는지" 알려주는 데 필요하다고 판단해 `totalElements`·`totalPages`는 그대로 유지하고, 건수를 세는 범위를 기간으로 좁힌다.
+- **대상과 상한**: 입고, 출고, 재고 할당, 지점 발주, 창고 발주, 공급처 발주는 최대 92일, 재고 이력은 최대 7일이다. 시작·종료가 없거나 상한을 넘으면 400 `VALIDATION_ERROR`다. 이력은 하루에 쌓이는 양이 많아 상한이 짧다(중규모 기준 7일 약 1만 건 0.16초, 1개월 12만 건 2.0초, 3개월 69만 건 6.1초).
+- **면제**: 특정 문서·상품을 ID로 좁힌 호출(예: `storeOrderId`, `purchaseOrderId`, 이력의 `skuId`·`lotId`·`inventoryLotId`·`referenceId`)과 진행 중 상태만 보는 호출은 기간 없이 허용한다. 이 경우 결과가 이미 작아 건수 쿼리가 빠르고, 대시보드 대기 카드처럼 오래된 대기 건도 목록에서 빠지지 않는다. 면제 대상은 서비스가 정한다(`PeriodRequirement`).
+- **인덱스**: 기간 컬럼에 인덱스를 둔다(V3 `store_order.requested_at`, `outbound.created_at`, `stock_allocation.allocated_at`, V4 `inbound.arrived_at`, `purchase_order.created_at`, `supplier_order.created_at`. 이력은 기존 `created_at`).
+- **재고·마스터 목록**은 시간 기록이 아니라 기간을 요구하지 않는다. 필터 없는 건수는 그대로 센다.
+- 검토 후 기각: 총 건수를 없애고 `hasNext`만 주기(어디까지 봤는지 알 수 없다), 근사값(통계 추정치는 집계·조인 목록에 쓸 수 없다), 건수 캐시(첫 호출이 느리다). 깊은 페이지의 offset 비용은 기간이 좁아져 함께 줄어든다. 커서(keyset) 방식은 여전히 보류다.
+
 ## 근거
 - 페이징이 있으면 정렬은 서버가 전체 데이터에서 해야 페이지 사이 순서가 맞는다. 정렬 없이 페이징만 넣으면 프런트가 현재 페이지 안에서만 정렬해 틀린 결과를 보여준다.
 - 임의 필드를 받으면 잘못된 컬럼명이 500으로 새고 인덱스가 없는 컬럼으로 정렬해 느려질 수 있다. 화이트리스트로 허용 필드를 소수로 고정하고, 필요한 필드는 나중에 추가한다.

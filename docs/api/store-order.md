@@ -86,6 +86,7 @@
 
 - 권한: HQ_ADMIN만. 점주·창고 관리자는 `GET /orders/my`를 쓴다(403).
 - Query: `status`(REQUESTED/APPROVED/ASSIGNED/ON_HOLD/COMPLETED/CANCELED/REJECTED), `storeId`, `warehouseId`, `keyword`(주문 번호·지점명 부분 일치), `requestedFrom`, `requestedTo`(ISO-8601, 양 끝 포함: `>= requestedFrom`, `<= requestedTo`), `page`, `size`, `sort`.
+- **기간 필수**: `requestedFrom`와 `requestedTo`를 모두 보내야 하고 범위는 최대 92일이다(`requestedTo` > `requestedFrom` + 92일이면 400 `VALIDATION_ERROR`). 면제: `status`가 `REQUESTED`·`APPROVED`·`ASSIGNED`·`ON_HOLD`. 총 건수 계산을 인덱스 범위 스캔으로 끝내기 위한 규칙이다([ADR-032](../adr/032-pagination-and-sorting.md)).
 - 정렬: 기본은 `requestedAt` 내림차순(같으면 `storeOrderId` 내림차순). `sort` 가능 필드: `requestedAt`, `requestedDeliveryAt`, `status`, `orderNo`, `storeName`, `warehouseName`, `lineCount`, `totalAmount`. 진행 단계(`progressStage`)는 저장 값이 아니라 정렬할 수 없다. 응답은 `data.items`와 `data.pageInfo`.
 - 응답 항목: `storeOrderId, orderNo, storeId, storeName, warehouseId, warehouseName, status, progressStage, requestedAt, requestedDeliveryAt, lineCount, totalAmount, latestOutboundStatus`
 - 에러: 400(`status` 값·일시 형식 오류, `requestedFrom`이 `requestedTo`보다 늦음, `page`·`size` 범위, 허용되지 않은 `sort`), 403, 404(존재하지 않는 `storeId`·`warehouseId` 필터)
@@ -95,6 +96,7 @@
 
 - 권한: STORE_OWNER, WAREHOUSE_MANAGER. 본사 관리자는 403(`GET /orders` 사용).
 - Query: `status`, `storeId`(점주가 여러 지점에 배정된 경우), `warehouseId`(창고 관리자가 여러 창고에 배정된 경우), `keyword`(주문 번호·지점명), `requestedFrom`, `requestedTo`(양 끝 포함), `page`, `size`, `sort`. 페이징·정렬 규칙과 기본 정렬(`requestedAt` 내림차순)은 `GET /orders`와 같다.
+- **기간 필수**: `requestedFrom`와 `requestedTo`를 모두 보내야 하고 범위는 최대 92일이다(`requestedTo` > `requestedFrom` + 92일이면 400 `VALIDATION_ERROR`). 면제: `status`가 `REQUESTED`·`APPROVED`·`ASSIGNED`·`ON_HOLD`(`GET /orders`와 같다). 총 건수 계산을 인덱스 범위 스캔으로 끝내기 위한 규칙이다([ADR-032](../adr/032-pagination-and-sorting.md)).
 - 응답 항목: `GET /orders`와 같다.
 - 에러: 400, 403(본사 관리자가 호출, 배정되지 않은 지점·창고를 필터로 지정), 404(존재하지 않는 `storeId`·`warehouseId`)
 - 규칙: STORE_OWNER는 본인 지점 발주, WAREHOUSE_MANAGER는 담당 창고에 배정된 발주만. 창고 관리자에게는 창고에 배정되기 전 발주(`REQUESTED`, `APPROVED`)와 반려·취소된 미배정 발주가 보이지 않고, 배정 이후(`ASSIGNED`, `ON_HOLD`, `COMPLETED`)와 배정 뒤 취소된 발주만 보인다. 점주는 `status`·`progressStage`·`latestOutboundStatus`로 승인·배정·출고·배송 상태를 확인한다. 조회 전용.
