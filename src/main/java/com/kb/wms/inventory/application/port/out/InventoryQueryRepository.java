@@ -43,7 +43,7 @@ public interface InventoryQueryRepository {
     Optional<InventoryDetail> findDetail(Long inventoryLotId);
 
     /** 부족 수량 내림차순. 안전 재고 0(미설정)·비활성 SKU는 제외, 재고가 없는 SKU는 가용 0으로 포함 */
-    List<LowStockItem> findLowStock(LowStockSearchCondition condition);
+    PageResult<LowStockItem> findLowStock(LowStockSearchCondition condition, PageCondition page);
 
     PageResult<InventoryTransactionView> findTransactions(InventoryTransactionSearchCondition condition, PageCondition page);
 

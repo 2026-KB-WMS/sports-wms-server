@@ -95,11 +95,12 @@ public class InventoryQueryService implements InventoryQueryUseCase {
     }
 
     @Override
-    public List<LowStockItem> getLowStock(LowStockSearchCondition condition, AuthenticatedUser actor) {
+    public PageResult<LowStockItem> getLowStock(LowStockSearchCondition condition, PageCondition page,
+                                                AuthenticatedUser actor) {
         List<Long> scope = actor.warehouseScope(condition.warehouseId());
         validateWarehouseId(condition.warehouseId());
         return inventoryQueryRepository.findLowStock(
-                new LowStockSearchCondition(condition.warehouseId(), condition.keyword(), scope));
+                new LowStockSearchCondition(condition.warehouseId(), condition.keyword(), scope), page);
     }
 
     @Override

@@ -46,6 +46,8 @@ class InventoryQueryServiceTest {
 
     private static final PageCondition SECTION_PAGE = TestPages.firstPage(TestPages.order("ws.sectionCode", SortDirection.ASC), TestPages.order("ws.sectionId", SortDirection.ASC), TestPages.order("s.skuId", SortDirection.ASC));
 
+    private static final PageCondition LOW_PAGE = TestPages.firstPage(TestPages.order("(s.safetyStockQuantity - coalesce(a.available, 0L))", SortDirection.DESC), TestPages.order("s.skuCode", SortDirection.ASC), TestPages.order("s.skuId", SortDirection.ASC));
+
     private static final PageCondition SKU_PAGE = TestPages.firstPage(TestPages.order("s.skuCode", SortDirection.ASC), TestPages.order("s.skuId", SortDirection.ASC));
 
     private static final PageCondition TX_PAGE = TestPages.firstPage(TestPages.order("t.createdAt", SortDirection.DESC), TestPages.order("t.transactionId", SortDirection.DESC));
@@ -154,7 +156,7 @@ class InventoryQueryServiceTest {
         LowStockSearchCondition condition = LowStockSearchCondition.unscoped(999L, null);
         when(inventoryQueryRepository.existsWarehouse(999L)).thenReturn(false);
 
-        assertThatThrownBy(() -> inventoryQueryService.getLowStock(condition, HQ))
+        assertThatThrownBy(() -> inventoryQueryService.getLowStock(condition, LOW_PAGE, HQ))
                 .isInstanceOf(BusinessException.class)
                 .extracting(e -> ((BusinessException) e).getErrorCodeName())
                 .isEqualTo(InventoryErrorCode.WAREHOUSE_NOT_FOUND.name());
@@ -227,15 +229,15 @@ class InventoryQueryServiceTest {
         List<Long> scope = List.of(1L, 2L);
         when(inventoryQueryRepository.findSkuSummaries(new InventorySearchCondition(null, null, null, scope), SKU_PAGE))
                 .thenReturn(TestPages.resultOf(List.of()));
-        when(inventoryQueryRepository.findLowStock(new LowStockSearchCondition(null, null, scope)))
-                .thenReturn(List.of());
+        when(inventoryQueryRepository.findLowStock(new LowStockSearchCondition(null, null, scope), LOW_PAGE))
+                .thenReturn(TestPages.resultOf(List.of()));
         when(inventoryQueryRepository.findLotViews(new InventoryLotSearchCondition(
                 null, null, null, null, null, null, null, scope))).thenReturn(List.of());
         when(inventoryQueryRepository.findTransactions(new InventoryTransactionSearchCondition(
                 null, null, null, null, null, null, null, null, P_FROM, P_TO, scope), TX_PAGE)).thenReturn(TestPages.resultOf(List.of()));
 
         inventoryQueryService.getInventories(InventorySearchCondition.unscoped(null, null, null), SKU_PAGE, manager);
-        inventoryQueryService.getLowStock(LowStockSearchCondition.unscoped(null, null), manager);
+        inventoryQueryService.getLowStock(LowStockSearchCondition.unscoped(null, null), LOW_PAGE, manager);
         inventoryQueryService.getInventoriesByLot(
                 InventoryLotSearchCondition.unscoped(null, null, null, null, null, null, null), manager);
         inventoryQueryService.getTransactions(InventoryTransactionSearchCondition.unscoped(
@@ -287,7 +289,7 @@ class InventoryQueryServiceTest {
         assertThatThrownBy(() -> inventoryQueryService.getInventories(InventorySearchCondition.unscoped(null, 3L, null), SKU_PAGE, manager))
                 .isInstanceOf(BusinessException.class)
                 .extracting(e -> ((BusinessException) e).getErrorCode()).isEqualTo(ErrorCode.FORBIDDEN);
-        assertThatThrownBy(() -> inventoryQueryService.getLowStock(LowStockSearchCondition.unscoped(3L, null), manager))
+        assertThatThrownBy(() -> inventoryQueryService.getLowStock(LowStockSearchCondition.unscoped(3L, null), LOW_PAGE, manager))
                 .isInstanceOf(BusinessException.class)
                 .extracting(e -> ((BusinessException) e).getErrorCode()).isEqualTo(ErrorCode.FORBIDDEN);
         verify(inventoryQueryRepository, never()).existsWarehouse(3L);

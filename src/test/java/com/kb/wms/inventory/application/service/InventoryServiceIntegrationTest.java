@@ -72,6 +72,8 @@ class InventoryServiceIntegrationTest {
 
     private static final PageCondition LOT_PAGE = TestPages.firstPage(TestPages.order("l.lotId", SortDirection.ASC));
 
+    private static final PageCondition LOW_PAGE = TestPages.firstPage(TestPages.order("(s.safetyStockQuantity - coalesce(a.available, 0L))", SortDirection.DESC), TestPages.order("s.skuCode", SortDirection.ASC), TestPages.order("s.skuId", SortDirection.ASC));
+
     private static final PageCondition SKU_PAGE = TestPages.firstPage(TestPages.order("s.skuCode", SortDirection.ASC), TestPages.order("s.skuId", SortDirection.ASC));
 
     private static final PageCondition TX_PAGE = TestPages.firstPage(TestPages.order("t.createdAt", SortDirection.DESC), TestPages.order("t.transactionId", SortDirection.DESC));
@@ -346,7 +348,7 @@ class InventoryServiceIntegrationTest {
         assertError(() -> queryUseCase.getInventoriesByLot(
                 InventoryLotSearchCondition.unscoped(null, null, -1L, null, null, null, null), HQ), "SECTION_NOT_FOUND");
 
-        assertError(() -> queryUseCase.getLowStock(LowStockSearchCondition.unscoped(-1L, null), HQ), "WAREHOUSE_NOT_FOUND");
+        assertError(() -> queryUseCase.getLowStock(LowStockSearchCondition.unscoped(-1L, null), LOW_PAGE, HQ), "WAREHOUSE_NOT_FOUND");
 
         assertError(() -> queryUseCase.getTransactions(InventoryTransactionSearchCondition.unscoped(
                 null, -1L, null, null, null, null, null, null, P_FROM, P_TO), TX_PAGE, HQ), "WAREHOUSE_NOT_FOUND");

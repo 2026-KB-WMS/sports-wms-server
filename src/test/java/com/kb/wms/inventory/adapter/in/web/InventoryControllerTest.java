@@ -170,13 +170,14 @@ class InventoryControllerTest {
     @DisplayName("GET /api/v1/inventory/low-stock: 안전 재고 미만 SKU 목록을 반환한다")
     void getLowStock_success() throws Exception {
         LowStockItem item = new LowStockItem(1L, "SKU-001", "상품A", "EA", 50L, 30L, 20L);
-        when(inventoryQueryUseCase.getLowStock(eq(LowStockSearchCondition.unscoped(null, null)), any()))
-                .thenReturn(List.of(item));
+        when(inventoryQueryUseCase.getLowStock(eq(LowStockSearchCondition.unscoped(null, null)), any(), any()))
+                .thenReturn(com.kb.wms.common.paging.TestPages.resultOf(List.of(item)));
 
         mockMvc.perform(get("/api/v1/inventory/low-stock"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items[0].skuCode").value("SKU-001"))
-                .andExpect(jsonPath("$.data.items[0].shortageQuantity").value(20));
+                .andExpect(jsonPath("$.data.items[0].shortageQuantity").value(20))
+                .andExpect(jsonPath("$.data.pageInfo.page").value(1));
     }
 
     @Test
