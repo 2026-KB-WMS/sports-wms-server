@@ -71,7 +71,8 @@
 ## GET /allocations (P1)
 
 - 권한: HQ_ADMIN, WAREHOUSE_MANAGER(담당 창고 발주의 할당만)
-- Query: `storeOrderId`, `warehouseId`, `skuId`, `status`(`ALLOCATED`/`PICKED`/`RELEASED`), `keyword`(발주 번호·SKU 코드·로트 번호 부분 일치), `page`, `size`, `sort`.
+- Query: `storeOrderId`, `warehouseId`, `skuId`, `status`(`ALLOCATED`/`PICKED`/`RELEASED`), `keyword`(발주 번호·SKU 코드·로트 번호 부분 일치), `allocatedFrom`, `allocatedTo`(ISO-8601, 양 끝 포함), `page`, `size`, `sort`.
+- **기간 필수**: `allocatedFrom`와 `allocatedTo`를 모두 보내야 하고 범위는 최대 92일이다(`allocatedTo` > `allocatedFrom` + 92일이면 400 `VALIDATION_ERROR`). 면제: `storeOrderId` 또는 `skuId`를 지정했거나 `status`가 `ALLOCATED`·`PICKED`. 총 건수 계산을 인덱스 범위 스캔으로 끝내기 위한 규칙이다([ADR-032](../adr/032-pagination-and-sorting.md)).
 - 정렬: 기본은 `allocatedAt` 내림차순(같으면 `allocationId` 내림차순). `sort` 가능 필드: `allocatedAt`, `status`, `orderNo`, `skuCode`, `allocatedQuantity`. 응답은 `data.items`와 `data.pageInfo`.
 - 응답: `data.items[]`: `allocationId, storeOrderId, orderNo, storeOrderLineId, warehouseId, skuId, skuCode, skuName, inventoryLotId, lotId, lotNumber, expiryDate, sectionId, sectionCode, allocatedQuantity, pickedQuantity, status, allocatedAt, releasedAt`
 - 에러: 400(`status` 값·필터 형식 오류, `page`·`size` 범위, 허용되지 않은 `sort`), 403(점주, 또는 담당하지 않는 창고를 `warehouseId`로 지정), 404(존재하지 않는 `storeOrderId`·`warehouseId`·`skuId`로 필터링. 현재 구현은 404가 아니라 빈 목록이며, 위 "구현 대비 메모" 참고)
@@ -110,6 +111,7 @@
 
 - 권한: HQ_ADMIN, WAREHOUSE_MANAGER(담당 창고 발주의 출고만)
 - Query: `status`(`READY`/`PICKING`/`PICKED`/`SHIPPED`/`DELIVERED`/`CANCELED`), `warehouseId`(발주에 배정된 창고 기준), `storeId`, `storeOrderId`, `keyword`(출고 번호·발주 번호 부분 일치), `createdFrom`, `createdTo`(ISO-8601, 양 끝 포함: `>= createdFrom`, `<= createdTo`), `page`, `size`, `sort`.
+- **기간 필수**: `createdFrom`와 `createdTo`를 모두 보내야 하고 범위는 최대 92일이다(`createdTo` > `createdFrom` + 92일이면 400 `VALIDATION_ERROR`). 면제: `storeOrderId`를 지정했거나 `status`가 `READY`·`PICKING`·`PICKED`·`SHIPPED`. 총 건수 계산을 인덱스 범위 스캔으로 끝내기 위한 규칙이다([ADR-032](../adr/032-pagination-and-sorting.md)).
 - 정렬: 기본은 `createdAt` 내림차순(같으면 `outboundId` 내림차순). `sort` 가능 필드: `createdAt`, `shippedAt`, `status`, `outboundNo`, `storeName`, `warehouseName`, `lineCount`. 응답은 `data.items`와 `data.pageInfo`.
 - 응답: `data.items[]`: `outboundId, outboundNo, storeOrderId, orderNo, storeId, storeName, warehouseId, warehouseName, status, lineCount, shippedAt, shippedBy, shippedByName, createdAt`
 - 에러: 400(`status` 값·일시 형식 오류, `createdFrom`이 `createdTo`보다 늦음, `page`·`size` 범위, 허용되지 않은 `sort`), 403, 404(존재하지 않는 필터 대상)

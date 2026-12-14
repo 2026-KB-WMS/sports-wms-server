@@ -19,6 +19,7 @@ import com.kb.wms.common.exception.BusinessException;
 import com.kb.wms.common.exception.ErrorCode;
 import com.kb.wms.common.paging.PageCondition;
 import com.kb.wms.common.paging.PageResult;
+import com.kb.wms.common.paging.PeriodRequirement;
 import com.kb.wms.common.security.AuthenticatedUser;
 import com.kb.wms.outbound.application.port.in.StockAllocationUseCase;
 import com.kb.wms.outbound.application.port.in.command.StockAllocateCommand;
@@ -57,6 +58,10 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class StockAllocationService implements StockAllocationUseCase {
+
+    /** 진행 중인 상태만 볼 때는 기간 없이도 목록이 작아 기간 조건을 면제한다. */
+    private static final java.util.EnumSet<AllocationStatus> LIST_OPEN_STATUSES =
+            java.util.EnumSet.of(AllocationStatus.ALLOCATED, AllocationStatus.PICKED);
 
     static final int REASON_MAX_LENGTH = 500;
 
@@ -175,9 +180,13 @@ public class StockAllocationService implements StockAllocationUseCase {
     public PageResult<StockAllocationSummary> searchAllocations(StockAllocationSearchCondition condition,
                                                                 PageCondition page, AuthenticatedUser actor) {
         List<Long> scope = actor.warehouseScope(condition.warehouseId());
+        PeriodRequirement.check(condition.allocatedFrom(), condition.allocatedTo(), PeriodRequirement.DOCUMENT_MAX_DAYS,
+                condition.storeOrderId() != null || condition.skuId() != null
+                        || LIST_OPEN_STATUSES.contains(condition.status()),
+                "allocatedFrom", "allocatedTo");
         return outboundQueryRepository.searchAllocations(new StockAllocationSearchCondition(
                 condition.storeOrderId(), condition.warehouseId(), condition.skuId(), condition.status(),
-                condition.keyword(), scope), page);
+                condition.keyword(), condition.allocatedFrom(), condition.allocatedTo(), scope), page);
     }
 
     @Override

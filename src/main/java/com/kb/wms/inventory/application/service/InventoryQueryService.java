@@ -7,6 +7,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.kb.wms.common.paging.PageCondition;
 import com.kb.wms.common.paging.PageResult;
+import com.kb.wms.common.paging.PeriodRequirement;
 import com.kb.wms.common.security.AuthenticatedUser;
 import com.kb.wms.common.exception.BusinessException;
 import com.kb.wms.common.exception.ErrorCode;
@@ -106,6 +107,11 @@ public class InventoryQueryService implements InventoryQueryUseCase {
                                                                 PageCondition page, AuthenticatedUser actor) {
         List<Long> scope = scopeOf(actor, condition.warehouseId(), condition.sectionId());
         validatePeriod(condition);
+        // 재고 로트·로트·SKU·참조 문서로 이미 좁힌 조회는 기간 없이 허용한다.
+        PeriodRequirement.check(condition.createdFrom(), condition.createdTo(), PeriodRequirement.TRANSACTION_MAX_DAYS,
+                condition.inventoryLotId() != null || condition.lotId() != null || condition.skuId() != null
+                        || condition.referenceId() != null,
+                "createdFrom", "createdTo");
         if (condition.referenceId() != null && condition.referenceType() == null) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR, "referenceId는 referenceType과 함께 지정해야 합니다.");
         }

@@ -1,5 +1,6 @@
 package com.kb.wms.outbound.adapter.out.persistence.repository;
 
+import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -37,6 +38,8 @@ public interface StockAllocationQueryJpaRepository extends Repository<StockAlloc
               and (:scoped = false or o.warehouseId in :warehouseIds)
               and (:skuId is null or k.skuId = :skuId)
               and (:status is null or a.status = :status)
+              and (:allocatedFrom is null or a.allocatedAt >= :allocatedFrom)
+              and (:allocatedTo is null or a.allocatedAt <= :allocatedTo)
               and (:keyword is null
                    or lower(o.orderNo) like lower(concat('%', :keyword, '%'))
                    or lower(k.skuCode) like lower(concat('%', :keyword, '%'))
@@ -56,6 +59,8 @@ public interface StockAllocationQueryJpaRepository extends Repository<StockAlloc
               and (:scoped = false or o.warehouseId in :warehouseIds)
               and (:skuId is null or k.skuId = :skuId)
               and (:status is null or a.status = :status)
+              and (:allocatedFrom is null or a.allocatedAt >= :allocatedFrom)
+              and (:allocatedTo is null or a.allocatedAt <= :allocatedTo)
               and (:keyword is null
                    or lower(o.orderNo) like lower(concat('%', :keyword, '%'))
                    or lower(k.skuCode) like lower(concat('%', :keyword, '%'))
@@ -66,6 +71,8 @@ public interface StockAllocationQueryJpaRepository extends Repository<StockAlloc
                                         @Param("skuId") Long skuId,
                                         @Param("status") AllocationStatus status,
                                         @Param("keyword") String keyword,
+                                        @Param("allocatedFrom") LocalDateTime allocatedFrom,
+                                        @Param("allocatedTo") LocalDateTime allocatedTo,
                                         @Param("scoped") boolean scoped,
                                         @Param("warehouseIds") Collection<Long> warehouseIds,
                                         Pageable pageable);
@@ -84,11 +91,15 @@ public interface StockAllocationQueryJpaRepository extends Repository<StockAlloc
               and (:scoped = false or o.warehouseId in :warehouseIds)
               and (:skuId is null or sl.skuId = :skuId)
               and (:status is null or a.status = :status)
+              and (:allocatedFrom is null or a.allocatedAt >= :allocatedFrom)
+              and (:allocatedTo is null or a.allocatedAt <= :allocatedTo)
             """)
     Page<Long> searchIds(@Param("storeOrderId") Long storeOrderId,
                          @Param("warehouseId") Long warehouseId,
                          @Param("skuId") Long skuId,
                          @Param("status") AllocationStatus status,
+                         @Param("allocatedFrom") LocalDateTime allocatedFrom,
+                         @Param("allocatedTo") LocalDateTime allocatedTo,
                          @Param("scoped") boolean scoped,
                          @Param("warehouseIds") Collection<Long> warehouseIds,
                          Pageable pageable);
@@ -98,8 +109,12 @@ public interface StockAllocationQueryJpaRepository extends Repository<StockAlloc
             select a.allocationId
             from StockAllocationJpaEntity a
             where (:status is null or a.status = :status)
+              and (:allocatedFrom is null or a.allocatedAt >= :allocatedFrom)
+              and (:allocatedTo is null or a.allocatedAt <= :allocatedTo)
             """)
-    Page<Long> searchIdsByStatus(@Param("status") AllocationStatus status, Pageable pageable);
+    Page<Long> searchIdsByStatus(@Param("status") AllocationStatus status,
+                                 @Param("allocatedFrom") LocalDateTime allocatedFrom,
+                                 @Param("allocatedTo") LocalDateTime allocatedTo, Pageable pageable);
 
     @Query("""
             select new com.kb.wms.outbound.application.port.in.result.StockAllocationSummary(

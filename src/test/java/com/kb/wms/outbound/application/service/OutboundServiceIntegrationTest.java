@@ -72,6 +72,8 @@ import com.kb.wms.warehouse.domain.enums.WarehouseStatus;
 @Transactional
 @TestPropertySource(properties = "spring.flyway.enabled=false")
 class OutboundServiceIntegrationTest {
+    private static final java.time.LocalDateTime P_FROM = java.time.LocalDateTime.now().minusDays(1);
+    private static final java.time.LocalDateTime P_TO = java.time.LocalDateTime.now().plusDays(1);
 
     private static final PageCondition OB_PAGE = TestPages.firstPage(
             TestPages.order("ob.createdAt", SortDirection.DESC), TestPages.order("ob.outboundId", SortDirection.DESC));
@@ -354,9 +356,9 @@ class OutboundServiceIntegrationTest {
         useCase.createOutbound(new OutboundCreateCommand(order, null, USER), HQ);
 
         List<OutboundSummary> ready = useCase.searchOutbounds(OutboundSearchCondition.unscoped(
-                OutboundStatus.READY, null, null, order, null, null, null), OB_PAGE, HQ).items();
+                OutboundStatus.READY, null, null, order, null, P_FROM, P_TO), OB_PAGE, HQ).items();
         List<OutboundSummary> picking = useCase.searchOutbounds(OutboundSearchCondition.unscoped(
-                OutboundStatus.PICKING, null, null, null, null, null, null), OB_PAGE, HQ).items();
+                OutboundStatus.PICKING, null, null, null, null, P_FROM, P_TO), OB_PAGE, HQ).items();
 
         assertThat(ready).hasSize(1);
         assertThat(picking).isEmpty();
@@ -386,7 +388,7 @@ class OutboundServiceIntegrationTest {
     }
 
     private OutboundSearchCondition emptyCondition() {
-        return OutboundSearchCondition.unscoped(null, null, null, null, null, null, null);
+        return OutboundSearchCondition.unscoped(null, null, null, null, null, P_FROM, P_TO);
     }
 
     // ---------- 담당 창고 범위 (인가) ----------
@@ -436,17 +438,17 @@ class OutboundServiceIntegrationTest {
         assertThat(useCase.searchOutbounds(emptyCondition(), OB_PAGE, other).items()).isEmpty();
         assertThat(allocationUseCase.searchAllocations(
                 com.kb.wms.outbound.application.port.in.query.StockAllocationSearchCondition.unscoped(
-                        null, null, null, null, null), AL_PAGE, mine).items()).hasSize(allocationIds.size());
+                        null, null, null, null, null, P_FROM, P_TO), AL_PAGE, mine).items()).hasSize(allocationIds.size());
         assertThat(allocationUseCase.searchAllocations(
                 com.kb.wms.outbound.application.port.in.query.StockAllocationSearchCondition.unscoped(
-                        null, null, null, null, null), AL_PAGE, other).items()).isEmpty();
+                        null, null, null, null, null, P_FROM, P_TO), AL_PAGE, other).items()).isEmpty();
 
         assertThatThrownBy(() -> useCase.getOutbound(outboundId, other))
                 .satisfies(e -> assertThat(errorCodeOf(e)).isEqualTo("FORBIDDEN"));
         assertThatThrownBy(() -> allocationUseCase.getAllocation(allocationIds.get(0), other))
                 .satisfies(e -> assertThat(errorCodeOf(e)).isEqualTo("FORBIDDEN"));
         assertThatThrownBy(() -> useCase.searchOutbounds(OutboundSearchCondition.unscoped(
-                null, warehouse, null, null, null, null, null), OB_PAGE, other))
+                null, warehouse, null, null, null, P_FROM, P_TO), OB_PAGE, other))
                 .satisfies(e -> assertThat(errorCodeOf(e)).isEqualTo("FORBIDDEN"));
 
         // 본사는 전체를 본다

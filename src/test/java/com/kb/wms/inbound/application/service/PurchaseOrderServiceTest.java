@@ -73,6 +73,8 @@ import com.kb.wms.warehouse.exception.WarehouseErrorCode;
 
 @ExtendWith(MockitoExtension.class)
 class PurchaseOrderServiceTest {
+    private static final java.time.LocalDateTime P_FROM = java.time.LocalDateTime.of(2026, 10, 1, 0, 0);
+    private static final java.time.LocalDateTime P_TO = java.time.LocalDateTime.of(2026, 10, 31, 23, 59, 59);
 
     private static final PageCondition PAGE = TestPages.firstPage(
             TestPages.order("id", SortDirection.DESC));
@@ -165,7 +167,7 @@ class PurchaseOrderServiceTest {
                 .when(warehouseAvailabilityPort).requireExists(999L);
 
         assertError(() -> purchaseOrderService.getPurchaseOrders(
-                PurchaseOrderSearchCondition.unscoped(null, 999L, null, null, null, null), PAGE, HQ),
+                PurchaseOrderSearchCondition.unscoped(null, 999L, null, null, P_FROM, P_TO), PAGE, HQ),
                 WarehouseErrorCode.WAREHOUSE_NOT_FOUND.name());
         verifyNoInteractions(purchaseOrderQueryRepository);
     }
@@ -176,7 +178,7 @@ class PurchaseOrderServiceTest {
         when(supplierRepository.existsById(999L)).thenReturn(false);
 
         assertError(() -> purchaseOrderService.getPurchaseOrders(
-                PurchaseOrderSearchCondition.unscoped(null, null, 999L, null, null, null), PAGE, HQ),
+                PurchaseOrderSearchCondition.unscoped(null, null, 999L, null, P_FROM, P_TO), PAGE, HQ),
                 SupplierErrorCode.SUPPLIER_NOT_FOUND.name());
         verifyNoInteractions(purchaseOrderQueryRepository);
     }
@@ -187,7 +189,7 @@ class PurchaseOrderServiceTest {
         AuthenticatedUser manager = new AuthenticatedUser(5L, UserRole.WAREHOUSE_MANAGER, List.of(1L), List.of());
 
         assertError(() -> purchaseOrderService.getPurchaseOrders(
-                PurchaseOrderSearchCondition.unscoped(null, 3L, null, null, null, null), PAGE, manager),
+                PurchaseOrderSearchCondition.unscoped(null, 3L, null, null, P_FROM, P_TO), PAGE, manager),
                 ErrorCode.FORBIDDEN.name());
         verifyNoInteractions(warehouseAvailabilityPort, purchaseOrderQueryRepository);
     }
@@ -750,7 +752,7 @@ class PurchaseOrderServiceTest {
     @DisplayName("목록 조회는 검색 조건을 그대로 조회 포트에 위임한다")
     void getPurchaseOrders_delegates() {
         PurchaseOrderSearchCondition condition = PurchaseOrderSearchCondition.unscoped(
-                PurchaseOrderStatus.REQUESTED, 1L, 3L, "PO", null, null);
+                PurchaseOrderStatus.REQUESTED, 1L, 3L, "PO", P_FROM, P_TO);
         when(supplierRepository.existsById(3L)).thenReturn(true);
         when(purchaseOrderQueryRepository.search(condition, PAGE)).thenReturn(TestPages.resultOf(List.of()));
 
@@ -762,7 +764,7 @@ class PurchaseOrderServiceTest {
     @DisplayName("목록 항목에는 라인에 배정된 공급처를 한 번의 조회로 채운다(배정 전에는 빈 목록)")
     void getPurchaseOrders_fillsSuppliers() {
         PurchaseOrderSearchCondition condition =
-                PurchaseOrderSearchCondition.unscoped(null, null, null, null, null, null);
+                PurchaseOrderSearchCondition.unscoped(null, null, null, null, P_FROM, P_TO);
         when(purchaseOrderQueryRepository.search(condition, PAGE)).thenReturn(TestPages.resultOf(List.of(
                 new PurchaseOrderSummary(4L, "PO-1", 1L, "서울 물류센터", PurchaseOrderStatus.CONFIRMED, null, 2L,
                         BigDecimal.TEN, 5L, null, null),
@@ -923,14 +925,14 @@ class PurchaseOrderServiceTest {
     @DisplayName("발주 목록은 창고를 생략하면 담당 창고로 좁히고, 비담당 창고를 지정하면 403이다. 단건은 비담당 창고면 403이다")
     void scope_listAndDetail() {
         AuthenticatedUser manager = new AuthenticatedUser(5L, UserRole.WAREHOUSE_MANAGER, List.of(1L, 2L), List.of());
-        PurchaseOrderSearchCondition all = PurchaseOrderSearchCondition.unscoped(null, null, null, null, null, null);
+        PurchaseOrderSearchCondition all = PurchaseOrderSearchCondition.unscoped(null, null, null, null, P_FROM, P_TO);
         when(purchaseOrderQueryRepository.search(
-                new PurchaseOrderSearchCondition(null, null, null, null, null, null, List.of(1L, 2L)), PAGE))
+                new PurchaseOrderSearchCondition(null, null, null, null, P_FROM, P_TO, List.of(1L, 2L)), PAGE))
                 .thenReturn(TestPages.resultOf(List.of()));
 
         assertThat(purchaseOrderService.getPurchaseOrders(all, PAGE, manager).items()).isEmpty();
         assertError(() -> purchaseOrderService.getPurchaseOrders(
-                PurchaseOrderSearchCondition.unscoped(null, 3L, null, null, null, null), PAGE, manager), ErrorCode.FORBIDDEN.name());
+                PurchaseOrderSearchCondition.unscoped(null, 3L, null, null, P_FROM, P_TO), PAGE, manager), ErrorCode.FORBIDDEN.name());
     }
 
 

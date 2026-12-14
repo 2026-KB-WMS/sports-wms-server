@@ -67,6 +67,8 @@ import jakarta.persistence.EntityManager;
 @Transactional
 @TestPropertySource(properties = "spring.flyway.enabled=false")
 class InventoryServiceIntegrationTest {
+    private static final java.time.LocalDateTime P_FROM = java.time.LocalDateTime.now().minusDays(1);
+    private static final java.time.LocalDateTime P_TO = java.time.LocalDateTime.now().plusDays(1);
 
     private static final PageCondition LOT_PAGE = TestPages.firstPage(TestPages.order("l.lotId", SortDirection.ASC));
 
@@ -195,7 +197,7 @@ class InventoryServiceIntegrationTest {
             assertThat(currentCapacity(sectionD1)).isEqualByComparingTo("2");
 
             List<InventoryTransactionView> history = queryUseCase.getTransactions(InventoryTransactionSearchCondition.unscoped(
-                    null, null, null, null, null, TransactionType.INBOUND, null, null, null, null), TX_PAGE, HQ).items();
+                    null, null, null, null, null, TransactionType.INBOUND, null, null, P_FROM, P_TO), TX_PAGE, HQ).items();
             assertThat(history).hasSize(2)
                     .allSatisfy(t -> assertThat(t.referenceId()).isEqualTo(7L));
             assertThat(history).extracting(InventoryTransactionView::afterQuantity)
@@ -347,13 +349,13 @@ class InventoryServiceIntegrationTest {
         assertError(() -> queryUseCase.getLowStock(LowStockSearchCondition.unscoped(-1L, null), HQ), "WAREHOUSE_NOT_FOUND");
 
         assertError(() -> queryUseCase.getTransactions(InventoryTransactionSearchCondition.unscoped(
-                null, -1L, null, null, null, null, null, null, null, null), TX_PAGE, HQ), "WAREHOUSE_NOT_FOUND");
+                null, -1L, null, null, null, null, null, null, P_FROM, P_TO), TX_PAGE, HQ), "WAREHOUSE_NOT_FOUND");
         assertError(() -> queryUseCase.getTransactions(InventoryTransactionSearchCondition.unscoped(
-                null, null, -1L, null, null, null, null, null, null, null), TX_PAGE, HQ), "SECTION_NOT_FOUND");
+                null, null, -1L, null, null, null, null, null, P_FROM, P_TO), TX_PAGE, HQ), "SECTION_NOT_FOUND");
         assertError(() -> queryUseCase.getTransactions(InventoryTransactionSearchCondition.unscoped(
-                null, null, null, -1L, null, null, null, null, null, null), TX_PAGE, HQ), "SKU_NOT_FOUND");
+                null, null, null, -1L, null, null, null, null, P_FROM, P_TO), TX_PAGE, HQ), "SKU_NOT_FOUND");
         assertError(() -> queryUseCase.getTransactions(InventoryTransactionSearchCondition.unscoped(
-                null, null, null, null, -1L, null, null, null, null, null), TX_PAGE, HQ), "LOT_NOT_FOUND");
+                null, null, null, null, -1L, null, null, null, P_FROM, P_TO), TX_PAGE, HQ), "LOT_NOT_FOUND");
 
         assertError(() -> lotUseCase.getLots(LotSearchCondition.unscoped(-1L, null, null, null), LOT_PAGE, HQ), "SKU_NOT_FOUND");
 
@@ -385,7 +387,7 @@ class InventoryServiceIntegrationTest {
     }
 
     private static InventoryTransactionSearchCondition emptyCondition() {
-        return InventoryTransactionSearchCondition.unscoped(null, null, null, null, null, null, null, null, null, null);
+        return InventoryTransactionSearchCondition.unscoped(null, null, null, null, null, null, null, null, P_FROM, P_TO);
     }
 
     private void flushAndClear() {

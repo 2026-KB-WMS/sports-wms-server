@@ -12,6 +12,7 @@ import com.kb.wms.common.exception.BusinessException;
 import com.kb.wms.common.exception.ErrorCode;
 import com.kb.wms.common.paging.PageCondition;
 import com.kb.wms.common.paging.PageResult;
+import com.kb.wms.common.paging.PeriodRequirement;
 import com.kb.wms.common.security.AuthenticatedUser;
 import com.kb.wms.inbound.application.port.in.InboundUseCase;
 import com.kb.wms.inbound.application.port.in.command.InboundCancelCommand;
@@ -49,6 +50,10 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class InboundService implements InboundUseCase {
+
+    /** 진행 중인 상태만 볼 때는 기간 없이도 목록이 작아 기간 조건을 면제한다. */
+    private static final java.util.EnumSet<InboundStatus> LIST_OPEN_STATUSES =
+            java.util.EnumSet.of(InboundStatus.ARRIVED, InboundStatus.INSPECTING);
 
     private static final int NOTE_MAX_LENGTH = 1000;
     private static final int CANCEL_REASON_MAX_LENGTH = 500;
@@ -118,6 +123,10 @@ public class InboundService implements InboundUseCase {
                 && condition.arrivedFrom().isAfter(condition.arrivedTo())) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR, "도착 시작 일시는 종료 일시보다 늦을 수 없습니다.");
         }
+        PeriodRequirement.check(condition.arrivedFrom(), condition.arrivedTo(), PeriodRequirement.DOCUMENT_MAX_DAYS,
+                condition.purchaseOrderId() != null || condition.supplierOrderId() != null
+                        || LIST_OPEN_STATUSES.contains(condition.status()),
+                "arrivedFrom", "arrivedTo");
         // 담당 창고 범위 검사(403)를 통과한 뒤에만 존재 여부를 확인해, 비담당자에게 존재 여부를 흘리지 않는다.
         if (condition.warehouseId() != null) {
             warehouseAvailabilityPort.requireExists(condition.warehouseId());

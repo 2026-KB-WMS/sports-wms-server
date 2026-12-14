@@ -63,6 +63,8 @@ import com.kb.wms.warehouse.exception.WarehouseErrorCode;
 
 @ExtendWith(MockitoExtension.class)
 class InboundServiceTest {
+    private static final java.time.LocalDateTime P_FROM = java.time.LocalDateTime.of(2026, 10, 1, 0, 0);
+    private static final java.time.LocalDateTime P_TO = java.time.LocalDateTime.of(2026, 10, 31, 23, 59, 59);
 
     private static final PageCondition PAGE = TestPages.firstPage(
             TestPages.order("id", SortDirection.DESC));
@@ -383,7 +385,7 @@ class InboundServiceTest {
     @DisplayName("입고 목록은 조건을 조회 리포지토리에 넘겨 결과를 그대로 반환한다")
     void getInbounds_delegates() {
         InboundSearchCondition condition = InboundSearchCondition.unscoped(
-                InboundStatus.ARRIVED, 1L, 4L, 8L, "IB-", null, null);
+                InboundStatus.ARRIVED, 1L, 4L, 8L, "IB-", P_FROM, P_TO);
         when(purchaseOrderRepository.findById(4L)).thenReturn(java.util.Optional.of(purchaseOrder(PurchaseOrderStatus.CONFIRMED)));
         when(supplierOrderRepository.findById(8L)).thenReturn(Optional.of(supplierOrder(SupplierOrderStatus.ISSUED)));
         when(inboundQueryRepository.search(condition, PAGE)).thenReturn(TestPages.resultOf(List.of()));
@@ -400,7 +402,7 @@ class InboundServiceTest {
                 .when(warehouseAvailabilityPort).requireExists(999L);
 
         assertError(() -> inboundService.getInbounds(
-                InboundSearchCondition.unscoped(null, 999L, null, null, null, null, null), PAGE, HQ),
+                InboundSearchCondition.unscoped(null, 999L, null, null, null, P_FROM, P_TO), PAGE, HQ),
                 WarehouseErrorCode.WAREHOUSE_NOT_FOUND.name());
         verifyNoInteractions(inboundQueryRepository);
     }
@@ -411,7 +413,7 @@ class InboundServiceTest {
         when(purchaseOrderRepository.findById(999L)).thenReturn(java.util.Optional.empty());
 
         assertError(() -> inboundService.getInbounds(
-                InboundSearchCondition.unscoped(null, null, 999L, null, null, null, null), PAGE, HQ),
+                InboundSearchCondition.unscoped(null, null, 999L, null, null, P_FROM, P_TO), PAGE, HQ),
                 PurchaseOrderErrorCode.PURCHASE_ORDER_NOT_FOUND.name());
         verifyNoInteractions(inboundQueryRepository);
     }
@@ -422,7 +424,7 @@ class InboundServiceTest {
         when(supplierOrderRepository.findById(999L)).thenReturn(Optional.empty());
 
         assertError(() -> inboundService.getInbounds(
-                InboundSearchCondition.unscoped(null, null, null, 999L, null, null, null), PAGE, HQ),
+                InboundSearchCondition.unscoped(null, null, null, 999L, null, P_FROM, P_TO), PAGE, HQ),
                 SupplierOrderErrorCode.SUPPLIER_ORDER_NOT_FOUND.name());
         verifyNoInteractions(inboundQueryRepository);
     }
@@ -549,13 +551,13 @@ class InboundServiceTest {
     @DisplayName("입고 목록은 창고를 생략하면 담당 창고로 좁히고, 비담당 창고를 지정하면 403이다")
     void getInbounds_scope() {
         when(inboundQueryRepository.search(
-                new InboundSearchCondition(null, null, null, null, null, null, null, List.of(1L, 2L)), PAGE))
+                new InboundSearchCondition(null, null, null, null, null, P_FROM, P_TO, List.of(1L, 2L)), PAGE))
                 .thenReturn(TestPages.resultOf(List.of()));
 
         assertThat(inboundService.getInbounds(
-                InboundSearchCondition.unscoped(null, null, null, null, null, null, null), PAGE, MANAGER).items()).isEmpty();
+                InboundSearchCondition.unscoped(null, null, null, null, null, P_FROM, P_TO), PAGE, MANAGER).items()).isEmpty();
         assertError(() -> inboundService.getInbounds(
-                InboundSearchCondition.unscoped(null, 3L, null, null, null, null, null), PAGE, MANAGER), ErrorCode.FORBIDDEN.name());
+                InboundSearchCondition.unscoped(null, 3L, null, null, null, P_FROM, P_TO), PAGE, MANAGER), ErrorCode.FORBIDDEN.name());
         verifyNoInteractions(warehouseAvailabilityPort);
     }
 

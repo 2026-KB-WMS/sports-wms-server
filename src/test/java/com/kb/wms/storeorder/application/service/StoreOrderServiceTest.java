@@ -70,6 +70,8 @@ import com.kb.wms.storeorder.exception.StoreOrderErrorCode;
 
 @ExtendWith(MockitoExtension.class)
 class StoreOrderServiceTest {
+    private static final java.time.LocalDateTime P_FROM = java.time.LocalDateTime.of(2026, 10, 1, 0, 0);
+    private static final java.time.LocalDateTime P_TO = java.time.LocalDateTime.of(2026, 10, 31, 23, 59, 59);
 
     private static final PageCondition PAGE = TestPages.firstPage(
             TestPages.order("id", SortDirection.DESC));
@@ -143,7 +145,8 @@ class StoreOrderServiceTest {
 
     private static StoreOrderSearchCondition condition(Long storeId, Long warehouseId,
                                                        LocalDateTime from, LocalDateTime to) {
-        return StoreOrderSearchCondition.unscoped(null, storeId, warehouseId, null, from, to);
+        return StoreOrderSearchCondition.unscoped(null, storeId, warehouseId, null,
+                from != null ? from : P_FROM, to != null ? to : P_TO);
     }
 
     private static void assertError(ThrowingCallable call, String errorCodeName) {
@@ -324,9 +327,9 @@ class StoreOrderServiceTest {
     void getMyStoreOrders_scopedToAssigned() {
         StoreOrderSearchCondition none = condition(null, null, null, null);
         StoreOrderSearchCondition ownerScope = new StoreOrderSearchCondition(
-                null, null, null, null, null, null, List.of(1L, 2L), null);
+                null, null, null, null, P_FROM, P_TO, List.of(1L, 2L), null);
         StoreOrderSearchCondition managerScope = new StoreOrderSearchCondition(
-                null, null, null, null, null, null, null, List.of(3L));
+                null, null, null, null, P_FROM, P_TO, null, List.of(3L));
         when(storeOrderQueryRepository.search(ownerScope, PAGE)).thenReturn(TestPages.resultOf(List.of(summary(1L, StoreOrderStatus.REQUESTED, 0))));
         when(storeOrderQueryRepository.search(managerScope, PAGE)).thenReturn(TestPages.resultOf(List.of(summary(2L, StoreOrderStatus.ASSIGNED, 0))));
 
