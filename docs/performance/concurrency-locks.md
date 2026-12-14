@@ -104,7 +104,6 @@
 - MySQL 실행 방법: 실험용 DB(`wms_lot379`)를 만들고 `SPRING_DATASOURCE_URL`·`USERNAME`·`PASSWORD` 환경 변수로 테스트 데이터소스를 바꿔 같은 JUnit 테스트를 돌렸다(2026-12-11, `docker-compose`의 `wms-db`).
 - **수정 (#379).** 할당·입고 반영이 로트 행을 재고 행보다 **먼저** `FOR UPDATE`로 잠그고 읽는다(로트 상태 변경과 같은 로트 → 재고 행 순서). 잠금 읽기는 스냅샷이 아니라 최신 커밋 값을 읽으므로 격리·폐기 뒤 상태를 본다. 할당은 로트 ID만 읽는 쿼리(`findLotIdsByIds`)로 로트를 찾아, 재고 행이 영속성 컨텍스트에 남지 않게 했다(§4-1의 함정). 두 경로 모두 트랜잭션 앞부분에서 로트 엔티티를 읽지 않는 것도 확인했다.
 - 수정 후 MySQL에서 기존 동시성 테스트(`OutboundConcurrencyTest`, `InventoryConcurrencyTest`, `InventoryLockOrderConcurrencyTest`, `InboundCompleteConcurrencyTest`)도 모두 통과했다. 같은 로트의 할당·입고끼리는 로트 행에서 직렬화된다(이전에도 같은 재고 행·구역에서 직렬화되던 요청들이다).
-- 남은 같은 유형: 할당·입고는 SKU 활성 여부(`SkuStatusPort.requireActive`)도 락 없이 읽는다. SKU 비활성화와 겹치면 같은 낡은 읽기가 가능하다(재현하지 않음).
 
 ### 4-2. 문제 없다고 본 것
 
@@ -125,7 +124,6 @@
 
 - 출고 피킹 완료·배송 완료 경합 (`OutboundFulfillmentService`): 같은 출고의 배송 시작·완료 중복 호출은 MySQL에서 확인했다(S4 4-12). 서로 다른 출고의 피킹 완료 동시 호출도 통과했다(4-7).
 - 발주 취소·부분 종결 때 출고·할당 정리 (`OutboundOrderLinkService`): 본사 취소 vs 피킹 시작은 MySQL에서 확인했다(4-11). 부분 종결 경로는 S4 4-14(출고 생성과 동시), 4-15(발주 취소와 동시)로 MySQL에서 확인했다(#372).
-- 구역 비활성화·삭제 vs 입고 적치 (순차 요청은 `SECTION_HAS_INVENTORY`로 막히고, 락은 두 요청이 겹치는 순간을 막는다)
 - 사용자 상태 변경 vs 로그인, 창고·구역 수정, 위치 코드 발급: 드물게 쓰이고 틀려도 수량이 어긋나지 않아 우선순위가 낮다. 상품 코드 발급은 H2 테스트 스키마가 `category`(`TINYINT`)와 `option_value`(`value` 예약어) 테이블을 만들지 못해 상품 등록 통합 테스트를 쓸 수 없다.
 
 위 JUnit 테스트와 4-1의 수정은 H2에서 확인했고, 2026-11-16에 같은 경합을 MySQL(InnoDB)에서도 실행했다. 수정 전 재현과 수정 후 통과는 같은 결과였고, H2에서는 안 보이던 데드락 하나(서로 다른 발주의 동시 할당, 외래 키 S 잠금 → X 잠금 업그레이드)를 새로 찾았다. 자세한 내용은 [`s4-mysql-results.md`](s4-mysql-results.md)에 있다. 그 데드락은 #367에서 고쳤다.
