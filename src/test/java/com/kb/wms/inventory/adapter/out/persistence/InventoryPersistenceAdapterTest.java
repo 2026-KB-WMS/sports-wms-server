@@ -82,6 +82,8 @@ class InventoryPersistenceAdapterTest {
 
     private static final PageCondition SECTION_PAGE = TestPages.firstPage(TestPages.order("ws.sectionCode", SortDirection.ASC), TestPages.order("ws.sectionId", SortDirection.ASC), TestPages.order("s.skuId", SortDirection.ASC));
 
+    private static final PageCondition LOW_PAGE = TestPages.firstPage(TestPages.order("(s.safetyStockQuantity - coalesce(a.available, 0L))", SortDirection.DESC), TestPages.order("s.skuCode", SortDirection.ASC), TestPages.order("s.skuId", SortDirection.ASC));
+
     private static final PageCondition SKU_PAGE = TestPages.firstPage(TestPages.order("s.skuCode", SortDirection.ASC), TestPages.order("s.skuId", SortDirection.ASC));
 
     @Autowired private UserRepository userRepository;
@@ -284,7 +286,7 @@ class InventoryPersistenceAdapterTest {
                 null, null, null, null, null, null, null, null, null, null, List.of()))).isEmpty();
 
         // 안전 재고 미만: 담당 창고2만 보면 SKU-A 가용 30 < 50 (부족 20), 창고1 재고는 합산되지 않는다
-        assertThat(inventoryQueryRepository.findLowStock(new LowStockSearchCondition(null, null, List.of(warehouse2))))
+        assertThat(inventoryQueryRepository.findLowStock(new LowStockSearchCondition(null, null, List.of(warehouse2)), LOW_PAGE).items())
                 .extracting(LowStockItem::skuCode, LowStockItem::availableQuantity)
                 .containsExactly(
                         org.assertj.core.groups.Tuple.tuple("SKU-A", 30L),
@@ -307,16 +309,37 @@ class InventoryPersistenceAdapterTest {
     @DisplayName("안전 재고 미만: 창고 범위 가용 재고로 비교하고, 재고 없는 SKU는 가용 0으로 포함, 안전재고 0은 제외")
     void lowStock() {
         // 창고1: SKU-A 가용 80 > 50 이라 제외, SKU-B 가용 0 < 10
-        assertThat(inventoryQueryRepository.findLowStock(LowStockSearchCondition.unscoped(warehouse1, null)))
+        assertThat(inventoryQueryRepository.findLowStock(LowStockSearchCondition.unscoped(warehouse1, null), LOW_PAGE).items())
                 .extracting(LowStockItem::skuCode, LowStockItem::availableQuantity, LowStockItem::shortageQuantity)
                 .containsExactly(org.assertj.core.groups.Tuple.tuple("SKU-B", 0L, 10L));
 
         // 창고2: SKU-A 가용 30 <= 50 (부족 20), SKU-B 부족 10 → 부족 수량 내림차순
-        assertThat(inventoryQueryRepository.findLowStock(LowStockSearchCondition.unscoped(warehouse2, null)))
+        assertThat(inventoryQueryRepository.findLowStock(LowStockSearchCondition.unscoped(warehouse2, null), LOW_PAGE).items())
                 .extracting(LowStockItem::skuCode, LowStockItem::shortageQuantity)
                 .containsExactly(
                         org.assertj.core.groups.Tuple.tuple("SKU-A", 20L),
                         org.assertj.core.groups.Tuple.tuple("SKU-B", 10L));
+    }
+
+    @Test
+    @DisplayName("안전 재고 미만 목록은 페이지 크기만큼 자르고 전체 건수를 세며, 부족 수량 오름차순 정렬도 된다")
+    void lowStock_paging() {
+        // 창고2: SKU-A 부족 20, SKU-B 부족 10 (기본 정렬은 부족 수량 내림차순)
+        PageCondition first = new PageCondition(1, 1, LOW_PAGE.orders());
+        PageCondition second = new PageCondition(2, 1, LOW_PAGE.orders());
+        PageCondition shortageAsc = TestPages.firstPage(
+                TestPages.order("(s.safetyStockQuantity - coalesce(a.available, 0L))", SortDirection.ASC),
+                TestPages.order("s.skuId", SortDirection.ASC));
+
+        var page1 = inventoryQueryRepository.findLowStock(LowStockSearchCondition.unscoped(warehouse2, null), first);
+        var page2 = inventoryQueryRepository.findLowStock(LowStockSearchCondition.unscoped(warehouse2, null), second);
+        var asc = inventoryQueryRepository.findLowStock(LowStockSearchCondition.unscoped(warehouse2, null), shortageAsc);
+
+        assertThat(page1.items()).extracting(LowStockItem::skuCode).containsExactly("SKU-A");
+        assertThat(page2.items()).extracting(LowStockItem::skuCode).containsExactly("SKU-B");
+        assertThat(page1.totalElements()).isEqualTo(2);
+        assertThat(page1.totalPages()).isEqualTo(2);
+        assertThat(asc.items()).extracting(LowStockItem::skuCode).containsExactly("SKU-B", "SKU-A");
     }
 
     @Test

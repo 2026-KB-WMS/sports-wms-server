@@ -319,45 +319,60 @@ public interface InventoryLotJpaRepository extends JpaRepository<InventoryLotJpa
     Optional<InventoryDetail> findDetail(@Param("id") Long inventoryLotId);
 
     /**
-     * SKU 기준으로 left join해 재고가 없는 SKU도 가용 0으로 포함한다.
-     * 창고 필터는 가용 합계(CASE) 안에서 적용해, 다른 창고 재고만 있는 SKU도 가용 0으로 남긴다.
+     * 가용 재고를 SKU별로 먼저 합산한 뒤 SKU와 left join해, 재고가 없는 SKU도 가용 0으로 포함한다.
+     * 창고 필터는 합산 쪽에서 적용해, 다른 창고 재고만 있는 SKU도 가용 0으로 남긴다.
+     * 정렬은 호출자가 Pageable로 준다(가용 합계 식은 {@code coalesce(a.available, 0L)}).
      */
-    @Query("""
+    @Query(value = """
             select new com.kb.wms.inventory.application.port.in.result.LowStockItem(
-                s.skuId, s.skuCode, s.name, s.unit, s.safetyStockQuantity,
-                coalesce(sum(case when il.qualityStatus = com.kb.wms.inventory.domain.enums.QualityStatus.AVAILABLE
-                                   and l.status = com.kb.wms.inventory.domain.enums.LotStatus.AVAILABLE
-                                   and (:warehouseId is null or ws.warehouseId = :warehouseId)
-                                   and (:scoped = false or ws.warehouseId in :warehouseIds)
-                                  then il.onHandQuantity - il.allocatedQuantity else 0L end), 0L))
+                s.skuId, s.skuCode, s.name, s.unit, s.safetyStockQuantity, coalesce(a.available, 0L))
             from ProductSkuJpaEntity s
-            left join LotJpaEntity l on l.skuId = s.skuId
-            left join InventoryLotJpaEntity il on il.lotId = l.lotId
-            left join WarehouseSectionJpaEntity ws on ws.sectionId = il.sectionId
+            left join (
+                select l.skuId as skuId,
+                       sum(case when il.qualityStatus = com.kb.wms.inventory.domain.enums.QualityStatus.AVAILABLE
+                                 and l.status = com.kb.wms.inventory.domain.enums.LotStatus.AVAILABLE
+                                then il.onHandQuantity - il.allocatedQuantity else 0L end) as available
+                from InventoryLotJpaEntity il
+                join LotJpaEntity l on l.lotId = il.lotId
+                join WarehouseSectionJpaEntity ws on ws.sectionId = il.sectionId
+                where (:warehouseId is null or ws.warehouseId = :warehouseId)
+                  and (:scoped = false or ws.warehouseId in :warehouseIds)
+                group by l.skuId
+            ) a on a.skuId = s.skuId
             where s.status = com.kb.wms.product.domain.enums.ProductStatus.ACTIVE
               and s.safetyStockQuantity > 0
+              and coalesce(a.available, 0L) < s.safetyStockQuantity
               and (:keyword is null
                    or lower(s.skuCode) like lower(concat('%', :keyword, '%'))
                    or lower(s.name) like lower(concat('%', :keyword, '%')))
-            group by s.skuId, s.skuCode, s.name, s.unit, s.safetyStockQuantity
-            having coalesce(sum(case when il.qualityStatus = com.kb.wms.inventory.domain.enums.QualityStatus.AVAILABLE
-                                      and l.status = com.kb.wms.inventory.domain.enums.LotStatus.AVAILABLE
-                                      and (:warehouseId is null or ws.warehouseId = :warehouseId)
-                                      and (:scoped = false or ws.warehouseId in :warehouseIds)
-                                     then il.onHandQuantity - il.allocatedQuantity else 0L end), 0L)
-                   < s.safetyStockQuantity
-            order by s.safetyStockQuantity
-                     - coalesce(sum(case when il.qualityStatus = com.kb.wms.inventory.domain.enums.QualityStatus.AVAILABLE
-                                          and l.status = com.kb.wms.inventory.domain.enums.LotStatus.AVAILABLE
-                                          and (:warehouseId is null or ws.warehouseId = :warehouseId)
-                                          and (:scoped = false or ws.warehouseId in :warehouseIds)
-                                         then il.onHandQuantity - il.allocatedQuantity else 0L end), 0L) desc,
-                     s.skuCode
+            """,
+            countQuery = """
+            select count(s)
+            from ProductSkuJpaEntity s
+            left join (
+                select l.skuId as skuId,
+                       sum(case when il.qualityStatus = com.kb.wms.inventory.domain.enums.QualityStatus.AVAILABLE
+                                 and l.status = com.kb.wms.inventory.domain.enums.LotStatus.AVAILABLE
+                                then il.onHandQuantity - il.allocatedQuantity else 0L end) as available
+                from InventoryLotJpaEntity il
+                join LotJpaEntity l on l.lotId = il.lotId
+                join WarehouseSectionJpaEntity ws on ws.sectionId = il.sectionId
+                where (:warehouseId is null or ws.warehouseId = :warehouseId)
+                  and (:scoped = false or ws.warehouseId in :warehouseIds)
+                group by l.skuId
+            ) a on a.skuId = s.skuId
+            where s.status = com.kb.wms.product.domain.enums.ProductStatus.ACTIVE
+              and s.safetyStockQuantity > 0
+              and coalesce(a.available, 0L) < s.safetyStockQuantity
+              and (:keyword is null
+                   or lower(s.skuCode) like lower(concat('%', :keyword, '%'))
+                   or lower(s.name) like lower(concat('%', :keyword, '%')))
             """)
-    List<LowStockItem> findLowStock(@Param("warehouseId") Long warehouseId,
+    Page<LowStockItem> findLowStock(@Param("warehouseId") Long warehouseId,
                                     @Param("scoped") boolean scoped,
                                     @Param("warehouseIds") Collection<Long> warehouseIds,
-                                    @Param("keyword") String keyword);
+                                    @Param("keyword") String keyword,
+                                    Pageable pageable);
 
     @Query("""
             select new com.kb.wms.inventory.application.port.in.result.InventoryLotView(

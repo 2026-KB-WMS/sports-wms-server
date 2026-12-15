@@ -39,7 +39,7 @@ public interface InventoryQueryUseCase {
 
     InventoryDetail getInventory(Long inventoryLotId, AuthenticatedUser actor);
 
-    List<LowStockItem> getLowStock(LowStockSearchCondition condition, AuthenticatedUser actor);
+    PageResult<LowStockItem> getLowStock(LowStockSearchCondition condition, PageCondition page, AuthenticatedUser actor);
 
     PageResult<InventoryTransactionView> getTransactions(InventoryTransactionSearchCondition condition, PageCondition page,
                                                          AuthenticatedUser actor);

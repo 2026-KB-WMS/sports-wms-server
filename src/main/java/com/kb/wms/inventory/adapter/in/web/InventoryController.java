@@ -106,6 +106,18 @@ public class InventoryController {
             .tieBreaker("il.inventoryLotId")
             .build();
 
+    /** 재고 부족 정렬 규칙. 기본은 부족 수량이 큰 순, 같으면 SKU 코드순. */
+    static final SortSpec LOW_STOCK_SORT = SortSpec.builder()
+            .field("skuCode", "s.skuCode")
+            .field("skuName", "s.name")
+            .field("safetyStockQuantity", "s.safetyStockQuantity")
+            .field("availableQuantity", "coalesce(a.available, 0L)")
+            .field("shortageQuantity", "(s.safetyStockQuantity - coalesce(a.available, 0L))")
+            .defaultOrder("shortageQuantity", SortDirection.DESC)
+            .defaultOrder("skuCode", SortDirection.ASC)
+            .tieBreaker("s.skuId")
+            .build();
+
     /** 재고 이력 정렬 규칙. 기본은 최신순. */
     static final SortSpec TRANSACTION_SORT = SortSpec.builder()
             .field("createdAt", "t.createdAt")
@@ -181,15 +193,18 @@ public class InventoryController {
     }
 
     @GetMapping("/api/v1/inventory/low-stock")
-    public ApiResponse<ItemsResponse<LowStockItemResponse>> getLowStock(
+    public ApiResponse<PageResponse<LowStockItemResponse>> getLowStock(
             @AuthenticationPrincipal AuthenticatedUser principal,
             @RequestParam(required = false) Long warehouseId,
-            @RequestParam(required = false) String keyword) {
-        List<LowStockItemResponse> items = inventoryQueryUseCase
-                .getLowStock(LowStockSearchCondition.unscoped(warehouseId, keyword), principal).stream()
-                .map(LowStockItemResponse::from)
-                .toList();
-        return ApiResponse.ok(ItemsResponse.of(items));
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) Integer page,
+            @RequestParam(required = false) Integer size,
+            @RequestParam(required = false) String sort) {
+        PageCondition pageCondition = PageCondition.of(page, size, sort, LOW_STOCK_SORT);
+        return ApiResponse.ok(PageResponse.of(
+                inventoryQueryUseCase.getLowStock(LowStockSearchCondition.unscoped(warehouseId, keyword),
+                        pageCondition, principal),
+                LowStockItemResponse::from));
     }
 
     @GetMapping("/api/v1/inventory/transactions")

@@ -1,7 +1,7 @@
 # Inventory API 명세
 
 > 기준은 레포. 2026-10-02 Notion(최종 수정 2026-09-24)에서 이전. 공통 규칙은 [conventions.md](conventions.md) 참고.
-> Base path: `/api/v1/inventory`, `/api/v1/lots`. 목록 API 중 `GET /inventory`, `/inventory/by-section`, `/inventory/by-lot`, `/inventory/transactions`, `/lots`는 `page`·`size`·`sort`와 `data.pageInfo`를 지원한다. `/inventory/low-stock`, `/inventory/{inventoryId}/transactions`는 페이징 없음(`data.items`/`items[]`만). 404는 도메인별 코드 사용.
+> Base path: `/api/v1/inventory`, `/api/v1/lots`. 목록 API 중 `GET /inventory`, `/inventory/by-section`, `/inventory/by-lot`, `/inventory/low-stock`, `/inventory/transactions`, `/lots`는 `page`·`size`·`sort`와 `data.pageInfo`를 지원한다. `/inventory/{inventoryId}/transactions`는 페이징 없음(`data.items`/`items[]`만). 404는 도메인별 코드 사용.
 
 ## 구현 대비 메모
 
@@ -78,10 +78,10 @@
 
 ## GET /inventory/low-stock — 안전 재고 미만 (P2)
 
-- Query: `warehouseId`, `keyword`. 페이징 없음(`page`·`size`·`sort`는 받지 않는다).
-- 정렬은 고정(`shortageQuantity` 내림차순, 같으면 `skuCode` 오름차순).
+- Query: `warehouseId`(필수, 2026-12-15 #395), `keyword`, `page`, `size`, `sort`. `warehouseId`가 없으면 역할과 관계없이 400 `VALIDATION_ERROR`. 응답은 `data.items`와 `data.pageInfo`(2026-12-14, #395: 이전에는 페이징 없이 전체를 반환했다. `size` 기본 20이라 기본 응답이 20건으로 줄어든다).
+- 정렬: 기본은 `shortageQuantity` 내림차순(같으면 `skuCode` 오름차순, 그다음 `skuId`). `sort` 가능 필드: `skuCode`, `skuName`, `safetyStockQuantity`, `availableQuantity`, `shortageQuantity`.
 - 응답 항목: `skuId, skuCode, skuName, unit, safetyStockQuantity, availableQuantity, shortageQuantity`
-- 조건: `availableQuantity < safetyStockQuantity`("미만", 2026-09-24 확정). `shortage = safety - available`. 안전 재고 0(미설정) SKU와 비활성 SKU 제외. 재고가 전혀 없어도 안전 재고가 설정된 SKU는 available 0으로 포함. 데이터 범위 내 창고 합산 가용 재고와 비교. 알림 생성은 범위 밖.
+- 조건: `availableQuantity < safetyStockQuantity`("미만", 2026-09-24 확정). `shortage = safety - available`. 안전 재고 0(미설정) SKU와 비활성 SKU 제외. 재고가 전혀 없어도 안전 재고가 설정된 SKU는 available 0으로 포함. 지정한 창고 한 곳의 가용 재고와 비교한다(이전에는 데이터 범위 내 창고 합산과 비교했다. 안전 재고가 SKU마다 하나라 합산하면 한 창고의 부족이 다른 창고 재고에 가려져 창고 지정을 필수로 바꿨다). 알림 생성은 범위 밖.
 
 ## GET /inventory/transactions — 전체 재고 이력 (P2)
 

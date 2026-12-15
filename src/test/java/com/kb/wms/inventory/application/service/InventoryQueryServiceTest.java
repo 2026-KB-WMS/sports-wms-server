@@ -2,6 +2,7 @@ package com.kb.wms.inventory.application.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -45,6 +46,8 @@ class InventoryQueryServiceTest {
     private static final java.time.LocalDateTime P_TO = java.time.LocalDateTime.of(2026, 10, 7, 23, 59, 59);
 
     private static final PageCondition SECTION_PAGE = TestPages.firstPage(TestPages.order("ws.sectionCode", SortDirection.ASC), TestPages.order("ws.sectionId", SortDirection.ASC), TestPages.order("s.skuId", SortDirection.ASC));
+
+    private static final PageCondition LOW_PAGE = TestPages.firstPage(TestPages.order("(s.safetyStockQuantity - coalesce(a.available, 0L))", SortDirection.DESC), TestPages.order("s.skuCode", SortDirection.ASC), TestPages.order("s.skuId", SortDirection.ASC));
 
     private static final PageCondition SKU_PAGE = TestPages.firstPage(TestPages.order("s.skuCode", SortDirection.ASC), TestPages.order("s.skuId", SortDirection.ASC));
 
@@ -154,7 +157,7 @@ class InventoryQueryServiceTest {
         LowStockSearchCondition condition = LowStockSearchCondition.unscoped(999L, null);
         when(inventoryQueryRepository.existsWarehouse(999L)).thenReturn(false);
 
-        assertThatThrownBy(() -> inventoryQueryService.getLowStock(condition, HQ))
+        assertThatThrownBy(() -> inventoryQueryService.getLowStock(condition, LOW_PAGE, HQ))
                 .isInstanceOf(BusinessException.class)
                 .extracting(e -> ((BusinessException) e).getErrorCodeName())
                 .isEqualTo(InventoryErrorCode.WAREHOUSE_NOT_FOUND.name());
@@ -222,26 +225,35 @@ class InventoryQueryServiceTest {
     }
 
     @Test
-    @DisplayName("창고 관리자가 창고를 생략하면 담당 창고 목록으로 좁혀 조회한다 (재고·로트별·안전재고·이력)")
+    @DisplayName("창고 관리자가 창고를 생략하면 담당 창고 목록으로 좁혀 조회한다 (재고·로트별·이력)")
     void list_warehouseManagerWithoutWarehouse_scopedToAssigned() {
         List<Long> scope = List.of(1L, 2L);
         when(inventoryQueryRepository.findSkuSummaries(new InventorySearchCondition(null, null, null, scope), SKU_PAGE))
                 .thenReturn(TestPages.resultOf(List.of()));
-        when(inventoryQueryRepository.findLowStock(new LowStockSearchCondition(null, null, scope)))
-                .thenReturn(List.of());
         when(inventoryQueryRepository.findLotViews(new InventoryLotSearchCondition(
                 null, null, null, null, null, null, null, scope))).thenReturn(List.of());
         when(inventoryQueryRepository.findTransactions(new InventoryTransactionSearchCondition(
                 null, null, null, null, null, null, null, null, P_FROM, P_TO, scope), TX_PAGE)).thenReturn(TestPages.resultOf(List.of()));
 
         inventoryQueryService.getInventories(InventorySearchCondition.unscoped(null, null, null), SKU_PAGE, manager);
-        inventoryQueryService.getLowStock(LowStockSearchCondition.unscoped(null, null), manager);
         inventoryQueryService.getInventoriesByLot(
                 InventoryLotSearchCondition.unscoped(null, null, null, null, null, null, null), manager);
         inventoryQueryService.getTransactions(InventoryTransactionSearchCondition.unscoped(
                 null, null, null, null, null, null, null, null, P_FROM, P_TO), TX_PAGE, manager);
 
         verify(inventoryQueryRepository).findSkuSummaries(new InventorySearchCondition(null, null, null, scope), SKU_PAGE);
+    }
+
+    @Test
+    @DisplayName("안전 재고 미만 목록은 창고를 생략하면 역할과 관계없이 VALIDATION_ERROR다")
+    void getLowStock_withoutWarehouse_rejected() {
+        for (AuthenticatedUser actor : List.of(HQ, manager)) {
+            assertThatThrownBy(() -> inventoryQueryService.getLowStock(
+                    LowStockSearchCondition.unscoped(null, null), LOW_PAGE, actor))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode()).isEqualTo(ErrorCode.VALIDATION_ERROR);
+        }
+        verify(inventoryQueryRepository, never()).findLowStock(any(), any());
     }
 
     @Test
@@ -287,7 +299,7 @@ class InventoryQueryServiceTest {
         assertThatThrownBy(() -> inventoryQueryService.getInventories(InventorySearchCondition.unscoped(null, 3L, null), SKU_PAGE, manager))
                 .isInstanceOf(BusinessException.class)
                 .extracting(e -> ((BusinessException) e).getErrorCode()).isEqualTo(ErrorCode.FORBIDDEN);
-        assertThatThrownBy(() -> inventoryQueryService.getLowStock(LowStockSearchCondition.unscoped(3L, null), manager))
+        assertThatThrownBy(() -> inventoryQueryService.getLowStock(LowStockSearchCondition.unscoped(3L, null), LOW_PAGE, manager))
                 .isInstanceOf(BusinessException.class)
                 .extracting(e -> ((BusinessException) e).getErrorCode()).isEqualTo(ErrorCode.FORBIDDEN);
         verify(inventoryQueryRepository, never()).existsWarehouse(3L);

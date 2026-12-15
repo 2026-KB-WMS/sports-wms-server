@@ -107,9 +107,10 @@ public class InventoryQueryPersistenceAdapter implements InventoryQueryRepositor
     }
 
     @Override
-    public List<LowStockItem> findLowStock(LowStockSearchCondition condition) {
-        return inventoryLotJpaRepository.findLowStock(condition.warehouseId(),
-                scoped(condition.warehouseIds()), scopeIds(condition.warehouseIds()), keyword(condition.keyword()));
+    public PageResult<LowStockItem> findLowStock(LowStockSearchCondition condition, PageCondition page) {
+        return PageAdapter.toPageResult(inventoryLotJpaRepository.findLowStock(condition.warehouseId(),
+                scoped(condition.warehouseIds()), scopeIds(condition.warehouseIds()), keyword(condition.keyword()),
+                PageAdapter.toPageable(page)), page);
     }
 
     @Override

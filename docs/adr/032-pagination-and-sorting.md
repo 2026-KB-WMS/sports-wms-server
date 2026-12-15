@@ -22,6 +22,8 @@
 - **면제**: 특정 문서·상품을 ID로 좁힌 호출(예: `storeOrderId`, `purchaseOrderId`, 이력의 `skuId`·`lotId`·`inventoryLotId`·`referenceId`)과 진행 중 상태만 보는 호출은 기간 없이 허용한다. 이 경우 결과가 이미 작아 건수 쿼리가 빠르고, 대시보드 대기 카드처럼 오래된 대기 건도 목록에서 빠지지 않는다. 면제 대상은 서비스가 정한다(`PeriodRequirement`).
 - **인덱스**: 기간 컬럼에 인덱스를 둔다(V3 `store_order.requested_at`, `outbound.created_at`, `stock_allocation.allocated_at`, V4 `inbound.arrived_at`, `purchase_order.created_at`, `supplier_order.created_at`. 이력은 기존 `created_at`).
 - **재고·마스터 목록**은 시간 기록이 아니라 기간을 요구하지 않는다. 필터 없는 건수는 그대로 센다.
+- **재고 부족 목록(`GET /inventory/low-stock`)도 페이징 대상에 추가했다**(#395). 전체 SKU를 한 번에 내려주면 응답이 수백 KB이고 계산도 한 번에 해야 해서다. 정렬 필드는 `skuCode`, `skuName`, `safetyStockQuantity`, `availableQuantity`, `shortageQuantity`다.
+- **재고 부족 목록은 `warehouseId`가 필수다**(2026-12-15, #395). 안전 재고는 SKU마다 값 하나뿐이라, 창고를 생략해 여러 창고 가용 재고를 합산하면 한 창고가 바닥나도 다른 창고 재고에 가려진다(성능 데이터에서 창고 2곳 합산 시 0건, 창고별로는 각 3천여 건). 모든 창고를 창고별 행으로 한 번에 보여주는 방식은 건수 계산만 3~7초라 채택하지 않았고, 화면은 첫 창고를 기본 선택한다.
 - 검토 후 기각: 총 건수를 없애고 `hasNext`만 주기(어디까지 봤는지 알 수 없다), 근사값(통계 추정치는 집계·조인 목록에 쓸 수 없다), 건수 캐시(첫 호출이 느리다). 깊은 페이지의 offset 비용은 기간이 좁아져 함께 줄어든다. 커서(keyset) 방식은 여전히 보류다.
 
 ## 근거
