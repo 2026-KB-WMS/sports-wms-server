@@ -99,24 +99,43 @@ public class InventoryQueryPersistenceAdapter implements InventoryQueryRepositor
     @Override
     public PageResult<InventoryLotView> findLotViews(InventoryLotSearchCondition condition, PageCondition page) {
         Pageable pageable = PageAdapter.toPageable(page);
-        if (sortsOnLotColumnsOnly(pageable)) {
-            return PageAdapter.toPageResult(lotViewPageByIds(condition, pageable), page);
-        }
-        return PageAdapter.toPageResult(lotViewPage(condition, pageable), page);
+        return PageAdapter.toPageResult(lotViewPageByIds(condition, pageable), page);
     }
 
-    /** SKU·구역 컬럼({@code s.*}, {@code ws.*}) 정렬이 없으면 재고·로트만으로 ID를 먼저 뽑을 수 있다. */
-    private static boolean sortsOnLotColumnsOnly(Pageable pageable) {
-        return pageable.getSort().stream()
-                .noneMatch(o -> o.getProperty().startsWith("s.") || o.getProperty().startsWith("ws."));
+    /**
+     * 1단계: 정렬 기준은 하나(+ 동점 정렬 il.inventoryLotId)라, 그 기준이 있는 테이블만 조인해 ID를 뽑는다.
+     * 네 테이블을 다 조인하고 정렬하면 SKU·구역 코드 정렬이 1.6초, 필요한 테이블만 조인하면 0.4~0.7초다.
+     */
+    private Page<Long> lotViewIds(InventoryLotSearchCondition condition, Pageable pageable) {
+        Long skuId = condition.skuId();
+        Long warehouseId = condition.warehouseId();
+        Long sectionId = condition.sectionId();
+        Long lotId = condition.lotId();
+        boolean includeEmpty = Boolean.TRUE.equals(condition.includeEmpty());
+        boolean scoped = scoped(condition.warehouseIds());
+        List<Long> scopeIds = scopeIds(condition.warehouseIds());
+        if (sortsOn(pageable, "s.")) {
+            return inventoryLotJpaRepository.findLotViewIdsBySkuColumns(skuId, warehouseId, sectionId, lotId,
+                    condition.expiringBefore(), condition.qualityStatus(), includeEmpty, scoped, scopeIds, pageable);
+        }
+        if (sortsOn(pageable, "ws.")) {
+            return inventoryLotJpaRepository.findLotViewIdsBySectionColumns(skuId, warehouseId, sectionId, lotId,
+                    condition.expiringBefore(), condition.qualityStatus(), includeEmpty, scoped, scopeIds, pageable);
+        }
+        if (pageable.getSort().stream().allMatch(o -> o.getProperty().startsWith("il."))) {
+            return inventoryLotJpaRepository.findLotViewIdsByInventoryColumns(skuId, warehouseId, sectionId, lotId,
+                    condition.expiringBefore(), condition.qualityStatus(), includeEmpty, scoped, scopeIds, pageable);
+        }
+        return inventoryLotJpaRepository.findLotViewIds(skuId, warehouseId, sectionId, lotId,
+                condition.expiringBefore(), condition.qualityStatus(), includeEmpty, scoped, scopeIds, pageable);
+    }
+
+    private static boolean sortsOn(Pageable pageable, String alias) {
+        return pageable.getSort().stream().anyMatch(o -> o.getProperty().startsWith(alias));
     }
 
     private Page<InventoryLotView> lotViewPageByIds(InventoryLotSearchCondition condition, Pageable pageable) {
-        Page<Long> idPage = inventoryLotJpaRepository.findLotViewIds(
-                condition.skuId(), condition.warehouseId(), condition.sectionId(), condition.lotId(),
-                condition.expiringBefore(), condition.qualityStatus(),
-                Boolean.TRUE.equals(condition.includeEmpty()),
-                scoped(condition.warehouseIds()), scopeIds(condition.warehouseIds()), pageable);
+        Page<Long> idPage = lotViewIds(condition, pageable);
         if (idPage.isEmpty()) {
             return new PageImpl<>(List.of(), pageable, idPage.getTotalElements());
         }

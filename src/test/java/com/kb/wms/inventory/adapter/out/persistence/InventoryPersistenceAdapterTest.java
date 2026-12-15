@@ -275,6 +275,34 @@ class InventoryPersistenceAdapterTest {
     }
 
     @Test
+    @DisplayName("로트별 재고를 구역·재고 행·SKU 컬럼으로 정렬해도 순서와 조건, 건수가 맞다")
+    void lotViews_sortBySectionInventoryAndSkuColumns() {
+        PageCondition bySection = TestPages.firstPage(
+                TestPages.order("ws.sectionCode", SortDirection.ASC), TestPages.order("il.inventoryLotId", SortDirection.ASC));
+        var section = inventoryQueryRepository.findLotViews(
+                InventoryLotSearchCondition.unscoped(null, warehouse1, null, null, null, null, false), bySection);
+        assertThat(section.items()).extracting(InventoryLotView::inventoryLotId)
+                .containsExactly(invD1LotA, invR1LotA, invR1LotQ);
+        assertThat(section.totalElements()).isEqualTo(3);
+
+        PageCondition byOnHand = TestPages.firstPage(
+                TestPages.order("il.onHandQuantity", SortDirection.DESC), TestPages.order("il.inventoryLotId", SortDirection.DESC));
+        var onHand = inventoryQueryRepository.findLotViews(
+                InventoryLotSearchCondition.unscoped(skuA, null, null, null, null, null, false), byOnHand);
+        assertThat(onHand.items()).extracting(InventoryLotView::inventoryLotId)
+                .containsExactly(invR1LotA, invR2LotB, invR1LotQ, invD1LotA);
+        assertThat(inventoryQueryRepository.findLotViews(InventoryLotSearchCondition.unscoped(
+                skuB, null, null, null, null, null, false), byOnHand).totalElements()).isZero();
+
+        PageCondition bySku = TestPages.firstPage(
+                TestPages.order("s.skuCode", SortDirection.ASC), TestPages.order("il.inventoryLotId", SortDirection.ASC));
+        var sku = inventoryQueryRepository.findLotViews(new InventoryLotSearchCondition(
+                null, null, null, null, null, null, false, List.of(warehouse2)), bySku);
+        assertThat(sku.items()).extracting(InventoryLotView::inventoryLotId).containsExactly(invR2LotB);
+        assertThat(sku.totalElements()).isEqualTo(1);
+    }
+
+    @Test
     @DisplayName("로트 목록은 페이지로 자르고 전체 건수를 세며, 유통기한 없는 로트는 뒤로 간다")
     void lots_pagingAndExpirySort() {
         PageCondition byExpiry = TestPages.firstPage(
