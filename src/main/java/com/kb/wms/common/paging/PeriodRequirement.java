@@ -14,8 +14,8 @@ public final class PeriodRequirement {
     /** 업무 문서 목록의 최대 조회 기간(일) */
     public static final int DOCUMENT_MAX_DAYS = 92;
 
-    /** 재고 이력 목록의 최대 조회 기간(일) */
-    public static final int TRANSACTION_MAX_DAYS = 7;
+    /** 재고 이력 목록의 최대 조회 기간(일). 30일은 건수 계산이 약 2초라 기준을 넘는 상태로 허용한다(#399). */
+    public static final int TRANSACTION_MAX_DAYS = 30;
 
     private PeriodRequirement() {
     }

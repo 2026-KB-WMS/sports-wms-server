@@ -177,6 +177,24 @@ class InventoryQueryServiceTest {
     }
 
     @Test
+    @DisplayName("재고 이력 기간은 달력 기준 30일까지 허용하고, 넘으면 VALIDATION_ERROR다")
+    void getTransactions_periodUpTo30Days() {
+        LocalDateTime from = LocalDateTime.of(2026, 10, 1, 0, 0);
+        InventoryTransactionSearchCondition thirtyDays = InventoryTransactionSearchCondition.unscoped(
+                null, null, null, null, null, null, null, null, from, from.plusDays(30));
+        when(inventoryQueryRepository.findTransactions(thirtyDays, TX_PAGE)).thenReturn(TestPages.resultOf(List.of()));
+
+        inventoryQueryService.getTransactions(thirtyDays, TX_PAGE, HQ);
+
+        InventoryTransactionSearchCondition overLimit = InventoryTransactionSearchCondition.unscoped(
+                null, null, null, null, null, null, null, null, from, from.plusDays(30).plusSeconds(1));
+        assertThatThrownBy(() -> inventoryQueryService.getTransactions(overLimit, TX_PAGE, HQ))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCodeName())
+                .isEqualTo(ErrorCode.VALIDATION_ERROR.name());
+    }
+
+    @Test
     @DisplayName("referenceId만 지정하고 referenceType을 지정하지 않으면 VALIDATION_ERROR 예외를 던진다")
     void getTransactions_referenceIdWithoutType() {
         InventoryTransactionSearchCondition condition = InventoryTransactionSearchCondition.unscoped(
