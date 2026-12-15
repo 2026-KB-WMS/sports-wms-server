@@ -17,7 +17,7 @@
 | [003](003-master-data-owned-by-hq.md) | 마스터 데이터 관리 주체를 본사 관리자로 일원화 | Accepted | 2026-09-21 |
 | [004](004-lot-find-or-create-on-inspect.md) | Lot은 별도 생성 API 없이 입고 검수 트랜잭션 내 find-or-create로 생성 | Accepted | 2026-09-21 |
 | [005](005-entity-reference-by-id.md) | 엔티티 참조는 도메인 구분 없이 전부 ID 참조 (Long xxxId) | Accepted (개정) | 2026-09-22 |
-| [006](006-inventory-pessimistic-lock.md) | 재고 수량 갱신에 비관적 락(PESSIMISTIC_WRITE) 사용 | Accepted | 2026-09-24 |
+| [006](006-inventory-pessimistic-lock.md) | 재고 수량 갱신에 비관적 락(PESSIMISTIC_WRITE) 사용 | Accepted (2026-12-15 개정: 재고 행을 바꾸는 모든 경로는 로트를 먼저 잠근다) | 2026-09-24 |
 | [007](007-inventory-query-jpql-cross-domain-join.md) | 재고 조회 API는 도메인 간 테이블을 JPQL로 직접 조인 | Accepted | 2026-09-24 |
 | [008](008-inventory-two-tier-exceptions.md) | 재고 도메인은 가드 예외와 사용자 응답 오류(ErrorCode)를 2단으로 분리 | Accepted | 2026-09-24 |
 | [009](009-sku-option-value-embedded-id.md) | sku_option_value 복합키는 @Embeddable/@EmbeddedId로 구현 | Accepted | 2026-09-24 |
@@ -47,3 +47,4 @@
 | [033](033-dashboard-readonly-aggregation.md) | 대시보드는 엔티티 없는 읽기 전용 도메인으로 두고, 집계는 조회 전용 쿼리 조인으로 처리한다 | Accepted | 2026-10-24 |
 | [034](034-document-no-sequence.md) | 업무 번호는 종류별 번호표 행을 잠그고 올려 발급한다 | Accepted | 2026-12-06 |
 | [035](035-lock-conflict-error-code.md) | 잠금 실패 응답은 409를 유지하고 errorCode만 LOCK_CONFLICT로 분리한다 | Accepted | 2026-12-06 |
+| [036](036-inventory-sku-summary.md) | 전체 재고 목록은 SKU×창고 합계 테이블을 같은 트랜잭션에서 갱신해 읽는다 | Accepted | 2026-12-15 |

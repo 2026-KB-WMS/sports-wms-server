@@ -97,6 +97,7 @@ class InventoryPersistenceAdapterTest {
     @Autowired private WarehouseJpaRepository warehouseJpaRepository;
     @Autowired private WarehouseSectionJpaRepository warehouseSectionJpaRepository;
     @Autowired private EntityManager entityManager;
+    @Autowired private InventorySkuSummaryRecorder summaryRecorder;
 
     private Long skuA;
     private Long skuB;
@@ -135,6 +136,8 @@ class InventoryPersistenceAdapterTest {
         invR1LotQ = inventory(sectionR1, lotQ, QualityStatus.AVAILABLE, 10L, 0L);
 
         entityManager.flush();
+        // SKU×창고 합계는 커밋 직전에 반영되는데 이 테스트는 롤백되므로 직접 반영한다.
+        summaryRecorder.applyPending();
         entityManager.clear();
     }
 
@@ -213,6 +216,36 @@ class InventoryPersistenceAdapterTest {
         // 페이지 없는 전체 조회도 같은 순서다
         assertThat(inventoryQueryRepository.findLotViews(all))
                 .extracting(InventoryLotView::inventoryLotId).containsExactly(invR1LotA, invD1LotA, invR2LotB, invR1LotQ);
+    }
+
+    @Test
+    @DisplayName("SKU 집계를 수량 합계로 정렬하면 합계 순이고, 창고·키워드 조건이 목록·합계·건수에 같이 적용된다")
+    void skuSummaries_sortByQuantity() {
+        inventory(sectionR1, lot(skuB, "LOT-SB", null), QualityStatus.AVAILABLE, 200L, 0L);
+        summaryRecorder.applyPending();
+        String total = "sum(x.totalQuantity)";
+        PageCondition desc = TestPages.firstPage(
+                TestPages.order(total, SortDirection.DESC), TestPages.order("s.skuId", SortDirection.ASC));
+        PageCondition asc = TestPages.firstPage(
+                TestPages.order(total, SortDirection.ASC), TestPages.order("s.skuId", SortDirection.ASC));
+
+        var all = inventoryQueryRepository.findSkuSummaries(InventorySearchCondition.unscoped(null, null, null), desc);
+        assertThat(all.items()).extracting(InventorySkuSummary::skuCode, InventorySkuSummary::totalQuantity)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("SKU-B", 200L),
+                        org.assertj.core.groups.Tuple.tuple("SKU-A", 145L));
+        assertThat(all.totalElements()).isEqualTo(2);
+
+        // 창고2에는 SKU-A(30)만 있다
+        var warehouse = inventoryQueryRepository.findSkuSummaries(
+                InventorySearchCondition.unscoped(null, warehouse2, null), asc);
+        assertThat(warehouse.items()).singleElement()
+                .satisfies(a -> assertThat(a.totalQuantity()).isEqualTo(30L));
+        assertThat(warehouse.totalElements()).isEqualTo(1);
+
+        var keyword = inventoryQueryRepository.findSkuSummaries(
+                InventorySearchCondition.unscoped(null, null, "라켓"), desc);
+        assertThat(keyword.items()).extracting(InventorySkuSummary::skuCode).containsExactly("SKU-A");
+        assertThat(keyword.totalElements()).isEqualTo(1);
     }
 
     @Test

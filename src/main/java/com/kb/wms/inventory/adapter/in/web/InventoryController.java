@@ -61,14 +61,14 @@ public class InventoryController {
     private final InventoryQueryUseCase inventoryQueryUseCase;
     private final InventoryAdjustmentUseCase inventoryAdjustmentUseCase;
 
-    /** 목록 정렬 규칙. 기본은 SKU 코드순. */
+    /** 목록 정렬 규칙. 기본은 SKU 코드순. 수량은 SKU×창고 합계(x, ADR-036)의 합이다. */
     static final SortSpec SKU_SORT = SortSpec.builder()
             .field("skuCode", "s.skuCode")
             .field("skuName", "s.name")
-            .field("totalQuantity", "sum(il.onHandQuantity)")
-            .field("availableQuantity", "sum(case when il.qualityStatus = com.kb.wms.inventory.domain.enums.QualityStatus.AVAILABLE and l.status = com.kb.wms.inventory.domain.enums.LotStatus.AVAILABLE then il.onHandQuantity - il.allocatedQuantity else 0L end)")
-            .field("allocatedQuantity", "sum(il.allocatedQuantity)")
-            .field("defectiveQuantity", "sum(case when il.qualityStatus = com.kb.wms.inventory.domain.enums.QualityStatus.DEFECTIVE then il.onHandQuantity else 0L end)")
+            .field("totalQuantity", "sum(x.totalQuantity)")
+            .field("availableQuantity", "sum(x.availableQuantity)")
+            .field("allocatedQuantity", "sum(x.allocatedQuantity)")
+            .field("defectiveQuantity", "sum(x.defectiveQuantity)")
             .defaultOrder("skuCode", SortDirection.ASC)
             .tieBreaker("s.skuId")
             .build();

@@ -7,9 +7,12 @@ import java.util.Optional;
 import org.springframework.stereotype.Component;
 
 import com.kb.wms.inventory.adapter.out.persistence.entity.InventoryLotJpaEntity;
+import com.kb.wms.inventory.adapter.out.persistence.entity.LotJpaEntity;
 import com.kb.wms.inventory.adapter.out.persistence.repository.InventoryLotJpaRepository;
+import com.kb.wms.inventory.adapter.out.persistence.repository.LotJpaRepository;
 import com.kb.wms.inventory.application.port.out.InventoryLotRepository;
 import com.kb.wms.inventory.domain.entity.InventoryLot;
+import com.kb.wms.inventory.domain.enums.LotStatus;
 
 import lombok.RequiredArgsConstructor;
 
@@ -18,10 +21,34 @@ import lombok.RequiredArgsConstructor;
 public class InventoryLotPersistenceAdapter implements InventoryLotRepository {
 
     private final InventoryLotJpaRepository inventoryLotJpaRepository;
+    private final LotJpaRepository lotJpaRepository;
+    private final InventorySkuSummaryRecorder summaryRecorder;
 
+    /**
+     * 저장 전후 수량 차이를 SKU×창고 합계에 더한다(ADR-036).
+     * 이전 값과 로트 상태는 영속성 컨텍스트의 엔티티에서 읽는다. 서비스가 로트와 재고 행을 잠금 조회로 읽어 두므로
+     * 최신 커밋 값이다(ADR-006: 재고 행을 바꾸는 경로는 로트를 먼저 잠근다).
+     */
     @Override
     public InventoryLot save(InventoryLot inventoryLot) {
-        return inventoryLotJpaRepository.save(InventoryLotJpaEntity.fromDomain(inventoryLot)).toDomain();
+        Long id = inventoryLot.getInventoryLotId();
+        InventoryLotJpaEntity current = id == null ? null : inventoryLotJpaRepository.findById(id).orElse(null);
+        long beforeOnHand = current == null ? 0 : current.getOnHandQuantity();
+        long beforeAllocated = current == null ? 0 : current.getAllocatedQuantity();
+
+        InventoryLot saved = inventoryLotJpaRepository.save(InventoryLotJpaEntity.fromDomain(inventoryLot)).toDomain();
+
+        LotJpaEntity lot = lotJpaRepository.findById(saved.getLotId()).orElseThrow();
+        boolean lotAvailable = lot.getStatus() == LotStatus.AVAILABLE;
+        InventorySkuSummaryRecorder.Delta delta = InventorySkuSummaryRecorder
+                .contribution(saved.getOnHandQuantity(), saved.getAllocatedQuantity(), saved.getQualityStatus(),
+                        lotAvailable)
+                .minus(InventorySkuSummaryRecorder
+                        .contribution(beforeOnHand, beforeAllocated, saved.getQualityStatus(), lotAvailable));
+        summaryRecorder.add(lot.getSkuId(),
+                inventoryLotJpaRepository.findWarehouseIdBySectionId(saved.getSectionId()).orElseThrow(),
+                delta, current == null);
+        return saved;
     }
 
     @Override

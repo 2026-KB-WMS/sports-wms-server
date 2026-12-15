@@ -16,6 +16,7 @@ import com.kb.wms.inventory.application.port.in.result.InventoryAdjustmentResult
 import com.kb.wms.inventory.application.port.out.InventoryLotRepository;
 import com.kb.wms.inventory.application.port.out.InventoryQueryRepository;
 import com.kb.wms.inventory.application.port.out.InventoryTransactionRepository;
+import com.kb.wms.inventory.application.port.out.LotRepository;
 import com.kb.wms.inventory.application.port.out.SectionCapacityPort;
 import com.kb.wms.inventory.domain.entity.InventoryLot;
 import com.kb.wms.inventory.domain.entity.InventoryTransaction;
@@ -31,6 +32,7 @@ import lombok.RequiredArgsConstructor;
 public class InventoryAdjustmentService implements InventoryAdjustmentUseCase {
 
     private final InventoryLotRepository inventoryLotRepository;
+    private final LotRepository lotRepository;
     private final InventoryTransactionRepository inventoryTransactionRepository;
     private final SectionCapacityPort sectionCapacityPort;
     private final InventoryQueryRepository inventoryQueryRepository;
@@ -49,6 +51,8 @@ public class InventoryAdjustmentService implements InventoryAdjustmentUseCase {
         Long sectionId = inventoryLotRepository.findSectionIdById(command.inventoryLotId())
                 .orElseThrow(() -> new BusinessException(InventoryErrorCode.INVENTORY_NOT_FOUND));
         sectionCapacityPort.lock(List.of(sectionId));
+        // 합계(ADR-036)를 갱신할 때 최신 로트 상태가 필요해 로트도 잠근다(구역 → 로트 → 재고 행).
+        lotRepository.findAllByIdsForUpdate(inventoryLotRepository.findLotIdsByIds(List.of(command.inventoryLotId())));
         InventoryLot inventoryLot = inventoryLotRepository.findByIdForUpdate(command.inventoryLotId())
                 .orElseThrow(() -> new BusinessException(InventoryErrorCode.INVENTORY_NOT_FOUND));
         // 담당 창고 확인은 행을 잠근 뒤 같은 트랜잭션에서 한다.

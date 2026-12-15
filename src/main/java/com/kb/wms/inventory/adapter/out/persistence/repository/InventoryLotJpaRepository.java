@@ -16,7 +16,6 @@ import com.kb.wms.inventory.adapter.out.persistence.entity.InventoryLotJpaEntity
 import com.kb.wms.inventory.application.port.in.result.InventoryDetail;
 import com.kb.wms.inventory.application.port.in.result.InventoryLotView;
 import com.kb.wms.inventory.application.port.in.result.InventorySectionSummary;
-import com.kb.wms.inventory.application.port.in.result.InventorySkuSummary;
 import com.kb.wms.inventory.application.port.in.result.LowStockItem;
 import com.kb.wms.inventory.domain.enums.QualityStatus;
 
@@ -32,6 +31,9 @@ public interface InventoryLotJpaRepository extends JpaRepository<InventoryLotJpa
 
     @Query("select distinct il.lotId from InventoryLotJpaEntity il where il.inventoryLotId in :ids")
     List<Long> findLotIdsByIds(@Param("ids") Collection<Long> inventoryLotIds);
+
+    /** 로트 상태 변경 때 합계를 옮기려고 읽는다. 호출 전에 같은 행을 잠금 조회해 두어야 최신 값이다. */
+    List<InventoryLotJpaEntity> findAllByLotId(Long lotId);
 
     // ---------- 잠금 조회 (SELECT ... FOR UPDATE) ----------
 
@@ -97,103 +99,6 @@ public interface InventoryLotJpaRepository extends JpaRepository<InventoryLotJpa
               and (il.onHandQuantity > 0 or il.allocatedQuantity > 0)
             """)
     boolean existsStockInWarehouse(@Param("warehouseId") Long warehouseId);
-
-    @Query(value = """
-            select new com.kb.wms.inventory.application.port.in.result.InventorySkuSummary(
-                s.skuId, s.skuCode, s.name, s.unit,
-                sum(il.onHandQuantity),
-                sum(case when il.qualityStatus = com.kb.wms.inventory.domain.enums.QualityStatus.AVAILABLE
-                          and l.status = com.kb.wms.inventory.domain.enums.LotStatus.AVAILABLE
-                         then il.onHandQuantity - il.allocatedQuantity else 0L end),
-                sum(il.allocatedQuantity),
-                sum(case when il.qualityStatus = com.kb.wms.inventory.domain.enums.QualityStatus.DEFECTIVE
-                         then il.onHandQuantity else 0L end))
-            from InventoryLotJpaEntity il
-            join LotJpaEntity l on l.lotId = il.lotId
-            join ProductSkuJpaEntity s on s.skuId = l.skuId
-            join WarehouseSectionJpaEntity ws on ws.sectionId = il.sectionId
-            where (:skuId is null or s.skuId = :skuId)
-              and (:warehouseId is null or ws.warehouseId = :warehouseId)
-              and (:scoped = false or ws.warehouseId in :warehouseIds)
-              and (:keyword is null
-                   or lower(s.skuCode) like lower(concat('%', :keyword, '%'))
-                   or lower(s.name) like lower(concat('%', :keyword, '%')))
-            group by s.skuId, s.skuCode, s.name, s.unit
-            """,
-            countQuery = """
-            select count(distinct s.skuId)
-            from InventoryLotJpaEntity il
-            join LotJpaEntity l on l.lotId = il.lotId
-            join ProductSkuJpaEntity s on s.skuId = l.skuId
-            join WarehouseSectionJpaEntity ws on ws.sectionId = il.sectionId
-            where (:skuId is null or s.skuId = :skuId)
-              and (:warehouseId is null or ws.warehouseId = :warehouseId)
-              and (:scoped = false or ws.warehouseId in :warehouseIds)
-              and (:keyword is null
-                   or lower(s.skuCode) like lower(concat('%', :keyword, '%'))
-                   or lower(s.name) like lower(concat('%', :keyword, '%')))
-            """)
-    Page<InventorySkuSummary> findSkuSummaries(@Param("skuId") Long skuId,
-                                               @Param("warehouseId") Long warehouseId,
-                                               @Param("scoped") boolean scoped,
-                                               @Param("warehouseIds") Collection<Long> warehouseIds,
-                                               @Param("keyword") String keyword,
-            Pageable pageable);
-
-    /**
-     * SKU별 재고 목록 1단계: 재고가 있는 SKU의 ID만 SKU 테이블 순서(코드·이름)로 뽑는다.
-     * 재고 전체를 합산하지 않고 SKU마다 재고 존재 여부만 확인하므로 앞 50건에서 멈춘다. 정렬은 {@code s.*}일 때만 쓴다.
-     * exists를 case 식으로 감싼 것은 의도다. 그대로 두면 MySQL이 semijoin으로 바꿔 재고 전체(40만 행)를 임시 테이블로
-     * 만든 뒤 확인해, 목록·건수가 각각 0.8초 걸렸다. case 식 안의 exists는 SKU마다 인덱스로 확인한다(목록 1ms, 건수 0.3초).
-     */
-    @Query("""
-            select s.skuId
-            from ProductSkuJpaEntity s
-            where (:skuId is null or s.skuId = :skuId)
-              and (:keyword is null
-                   or lower(s.skuCode) like lower(concat('%', :keyword, '%'))
-                   or lower(s.name) like lower(concat('%', :keyword, '%')))
-              and (case when exists (
-                    select 1
-                    from InventoryLotJpaEntity il
-                    join LotJpaEntity l on l.lotId = il.lotId
-                    join WarehouseSectionJpaEntity ws on ws.sectionId = il.sectionId
-                    where l.skuId = s.skuId
-                      and (:warehouseId is null or ws.warehouseId = :warehouseId)
-                      and (:scoped = false or ws.warehouseId in :warehouseIds))
-                   then 1 else 0 end) = 1
-            """)
-    Page<Long> findSkuIdsWithStock(@Param("skuId") Long skuId,
-                                   @Param("warehouseId") Long warehouseId,
-                                   @Param("scoped") boolean scoped,
-                                   @Param("warehouseIds") Collection<Long> warehouseIds,
-                                   @Param("keyword") String keyword,
-                                   Pageable pageable);
-
-    /** SKU별 재고 목록 2단계: 뽑아 둔 SKU의 재고만 합산한다. 창고 조건은 합계에도 그대로 적용한다. */
-    @Query("""
-            select new com.kb.wms.inventory.application.port.in.result.InventorySkuSummary(
-                s.skuId, s.skuCode, s.name, s.unit,
-                sum(il.onHandQuantity),
-                sum(case when il.qualityStatus = com.kb.wms.inventory.domain.enums.QualityStatus.AVAILABLE
-                          and l.status = com.kb.wms.inventory.domain.enums.LotStatus.AVAILABLE
-                         then il.onHandQuantity - il.allocatedQuantity else 0L end),
-                sum(il.allocatedQuantity),
-                sum(case when il.qualityStatus = com.kb.wms.inventory.domain.enums.QualityStatus.DEFECTIVE
-                         then il.onHandQuantity else 0L end))
-            from InventoryLotJpaEntity il
-            join LotJpaEntity l on l.lotId = il.lotId
-            join ProductSkuJpaEntity s on s.skuId = l.skuId
-            join WarehouseSectionJpaEntity ws on ws.sectionId = il.sectionId
-            where s.skuId in :skuIds
-              and (:warehouseId is null or ws.warehouseId = :warehouseId)
-              and (:scoped = false or ws.warehouseId in :warehouseIds)
-            group by s.skuId, s.skuCode, s.name, s.unit
-            """)
-    List<InventorySkuSummary> findSkuSummariesByIds(@Param("skuIds") Collection<Long> skuIds,
-                                                    @Param("warehouseId") Long warehouseId,
-                                                    @Param("scoped") boolean scoped,
-                                                    @Param("warehouseIds") Collection<Long> warehouseIds);
 
     @Query(value = """
             select new com.kb.wms.inventory.application.port.in.result.InventorySectionSummary(

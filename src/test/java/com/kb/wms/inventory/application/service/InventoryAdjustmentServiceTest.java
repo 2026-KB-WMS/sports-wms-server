@@ -29,6 +29,7 @@ import com.kb.wms.inventory.application.port.in.result.InventoryAdjustmentResult
 import com.kb.wms.inventory.application.port.out.InventoryLotRepository;
 import com.kb.wms.inventory.application.port.out.InventoryQueryRepository;
 import com.kb.wms.inventory.application.port.out.InventoryTransactionRepository;
+import com.kb.wms.inventory.application.port.out.LotRepository;
 import com.kb.wms.inventory.application.port.out.SectionCapacityPort;
 import com.kb.wms.inventory.domain.entity.InventoryLot;
 import com.kb.wms.inventory.domain.enums.QualityStatus;
@@ -45,6 +46,8 @@ class InventoryAdjustmentServiceTest {
     private SectionCapacityPort sectionCapacityPort;
     @Mock
     private InventoryQueryRepository inventoryQueryRepository;
+    @Mock
+    private LotRepository lotRepository;
 
     @InjectMocks
     private InventoryAdjustmentService inventoryAdjustmentService;

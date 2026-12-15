@@ -19,6 +19,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -103,6 +104,7 @@ class InboundCompleteConcurrencyTest {
     @Autowired private InventoryTransactionJpaRepository inventoryTransactionJpaRepository;
     @Autowired private LotJpaRepository lotJpaRepository;
     @Autowired private ProductSkuJpaRepository productSkuJpaRepository;
+    @Autowired private JdbcTemplate jdbcTemplate;
     @Autowired private WarehouseJpaRepository warehouseJpaRepository;
     @Autowired private WarehouseSectionJpaRepository warehouseSectionJpaRepository;
     @Autowired private LotUseCase lotUseCase;
@@ -171,6 +173,7 @@ class InboundCompleteConcurrencyTest {
         warehouseSectionJpaRepository.deleteById(acceptedSectionId);
         warehouseSectionJpaRepository.deleteById(defectSectionId);
         warehouseJpaRepository.deleteById(warehouseId);
+        jdbcTemplate.update("delete from inventory_sku_summary where sku_id = ?", skuId);
         productSkuJpaRepository.deleteById(skuId);
     }
 

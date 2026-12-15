@@ -8,7 +8,9 @@ import java.util.stream.Collectors;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
@@ -18,6 +20,7 @@ import com.kb.wms.common.paging.SortDirection;
 import com.kb.wms.common.paging.SortOrder;
 import com.kb.wms.common.persistence.PageAdapter;
 import com.kb.wms.inventory.adapter.out.persistence.repository.InventoryLotJpaRepository;
+import com.kb.wms.inventory.adapter.out.persistence.repository.InventorySkuSummaryJpaRepository;
 import com.kb.wms.inventory.adapter.out.persistence.repository.InventoryTransactionJpaRepository;
 import com.kb.wms.inventory.adapter.out.persistence.repository.LotJpaRepository;
 import com.kb.wms.inventory.application.port.in.query.InventoryLotSearchCondition;
@@ -43,6 +46,7 @@ import lombok.RequiredArgsConstructor;
 public class InventoryQueryPersistenceAdapter implements InventoryQueryRepository {
 
     private final InventoryLotJpaRepository inventoryLotJpaRepository;
+    private final InventorySkuSummaryJpaRepository inventorySkuSummaryJpaRepository;
     private final InventoryTransactionJpaRepository inventoryTransactionJpaRepository;
     private final LotJpaRepository lotJpaRepository;
 
@@ -53,23 +57,34 @@ public class InventoryQueryPersistenceAdapter implements InventoryQueryRepositor
     public PageResult<InventorySkuSummary> findSkuSummaries(InventorySearchCondition condition, PageCondition page) {
         Pageable pageable = PageAdapter.toPageable(page);
         boolean scoped = scoped(condition.warehouseIds());
-        // 정렬이 SKU 컬럼(s.*)뿐이면 SKU를 정렬순으로 먼저 고르고 그 SKU만 합산한다. 수량 합계 정렬은 기존 한 번에 조회.
+        // SKU×창고 합계(ADR-036)에서 SKU를 정렬순으로 먼저 고르고 그 SKU의 합계만 읽는다. 정렬 기준은 하나라
+        // SKU 컬럼(s.*) 정렬이면 SKU 테이블 순서로, 아니면 수량 합계 정렬(동점 정렬 s.skuId)로 합계 행만으로 고른다.
         if (pageable.getSort().stream().allMatch(o -> o.getProperty().startsWith("s."))) {
-            Page<Long> idPage = inventoryLotJpaRepository.findSkuIdsWithStock(
+            return PageAdapter.toPageResult(skuSummariesOf(inventorySkuSummaryJpaRepository.findSkuIdsBySkuColumns(
                     condition.skuId(), condition.warehouseId(), scoped, scopeIds(condition.warehouseIds()),
-                    keyword(condition.keyword()), pageable);
-            List<InventorySkuSummary> ordered = List.of();
-            if (!idPage.isEmpty()) {
-                Map<Long, InventorySkuSummary> byId = inventoryLotJpaRepository.findSkuSummariesByIds(
-                        idPage.getContent(), condition.warehouseId(), scoped, scopeIds(condition.warehouseIds()))
-                        .stream().collect(Collectors.toMap(InventorySkuSummary::skuId, Function.identity()));
-                ordered = idPage.getContent().stream().map(byId::get).toList();
-            }
-            return PageAdapter.toPageResult(new PageImpl<>(ordered, pageable, idPage.getTotalElements()), page);
+                    keyword(condition.keyword()), pageable), condition, pageable), page);
         }
-        return PageAdapter.toPageResult(inventoryLotJpaRepository.findSkuSummaries(
-                condition.skuId(), condition.warehouseId(), scoped,
-                scopeIds(condition.warehouseIds()), keyword(condition.keyword()), pageable), page);
+        Pageable bySummarySkuId = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(),
+                Sort.by(pageable.getSort().stream()
+                        .map(o -> o.getProperty().equals("s.skuId") ? o.withProperty("x.skuId") : o)
+                        .toList()));
+        return PageAdapter.toPageResult(skuSummariesOf(inventorySkuSummaryJpaRepository.findSkuIdsByQuantity(
+                condition.skuId(), condition.warehouseId(), scoped, scopeIds(condition.warehouseIds()),
+                keyword(condition.keyword()), bySummarySkuId), condition, pageable), page);
+    }
+
+    /** 2단계: 뽑아 둔 SKU의 합계를 읽어 1단계 순서대로 채운다. */
+    private Page<InventorySkuSummary> skuSummariesOf(Page<Long> idPage, InventorySearchCondition condition,
+                                                     Pageable pageable) {
+        List<InventorySkuSummary> ordered = List.of();
+        if (!idPage.isEmpty()) {
+            Map<Long, InventorySkuSummary> byId = inventorySkuSummaryJpaRepository.findSkuSummariesByIds(
+                    idPage.getContent(), condition.warehouseId(), scoped(condition.warehouseIds()),
+                    scopeIds(condition.warehouseIds()))
+                    .stream().collect(Collectors.toMap(InventorySkuSummary::skuId, Function.identity()));
+            ordered = idPage.getContent().stream().map(byId::get).toList();
+        }
+        return new PageImpl<>(ordered, pageable, idPage.getTotalElements());
     }
 
     @Override

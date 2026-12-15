@@ -18,6 +18,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
 
 import com.kb.wms.common.security.AuthenticatedUser;
@@ -72,6 +73,7 @@ class InventoryLockOrderConcurrencyTest {
     @Autowired private InventoryLotJpaRepository inventoryLotJpaRepository;
     @Autowired private LotJpaRepository lotJpaRepository;
     @Autowired private ProductSkuJpaRepository productSkuJpaRepository;
+    @Autowired private JdbcTemplate jdbcTemplate;
     @Autowired private WarehouseJpaRepository warehouseJpaRepository;
     @Autowired private WarehouseSectionJpaRepository warehouseSectionJpaRepository;
 
@@ -109,6 +111,7 @@ class InventoryLockOrderConcurrencyTest {
         lotJpaRepository.deleteById(lotId);
         warehouseSectionJpaRepository.deleteById(sectionId);
         warehouseJpaRepository.deleteById(warehouseId);
+        jdbcTemplate.update("delete from inventory_sku_summary where sku_id = ?", skuId);
         productSkuJpaRepository.deleteById(skuId);
     }
 
