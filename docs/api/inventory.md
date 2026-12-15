@@ -60,13 +60,14 @@
 
 ## GET /inventory/by-section — 구역 × SKU 단위 재고
 
-- Query: `warehouseId`, `sectionId`, `categoryId`, `skuId`, `keyword`(SKU 코드·명), `page`, `size`, `sort`. 응답은 `data.items`와 `data.pageInfo`([ADR-032](../adr/032-pagination-and-sorting.md), 공통 규칙은 [conventions.md](conventions.md)).
+- Query: `warehouseId`(필수), `sectionId`(필수), `categoryId`, `skuId`, `keyword`(SKU 코드·명), `page`, `size`, `sort`. 응답은 `data.items`와 `data.pageInfo`([ADR-032](../adr/032-pagination-and-sorting.md), 공통 규칙은 [conventions.md](conventions.md)).
+- **창고·구역 필수**(2026-12-15, #398): 둘 중 하나라도 없으면 400 `VALIDATION_ERROR`. 구역×SKU 조합이 재고 행 수만큼 많아 창고 전체를 묶으면 수십 초가 걸리기 때문이다. 화면은 창고와 그 창고의 첫 구역을 기본 선택한다.
 - 정렬: 기본은 `warehouseId` → `sectionCode` → `skuCode` 오름차순(`sort`를 주면 그 필드 하나와 구역+SKU 순서를 보조 정렬로 쓴다). `sort` 가능 필드: `warehouseId`, `warehouseName`, `sectionCode`, `skuCode`, `skuName`, `categoryName`, `totalQuantity`, `availableQuantity`, `allocatedQuantity`, `defectiveQuantity`. 전체 건수는 구역+SKU 행 수다.
 - 응답 항목: `warehouseId, warehouseName, sectionId, sectionCode, sectionName, skuId, skuCode, skuName, unit, categoryId, categoryName, totalQuantity, availableQuantity, allocatedQuantity, defectiveQuantity`
 - 집계: 구역과 SKU 조합마다 한 행. 수량 기준은 `GET /inventory`와 같다(`totalQuantity`=보유 합, `allocatedQuantity`=할당 합, `defectiveQuantity`=DEFECTIVE 보유 합, `availableQuantity`=AVAILABLE 재고의 (보유−할당) 합). 보유 0 행은 제외한다.
 - `categoryId`는 SKU 상품의 카테고리와 정확히 일치하는 행만 걸러낸다(하위 카테고리 미포함).
-- 창고 관리자는 `warehouseId`를 생략하면 담당 창고 전체가 구역별로 나온다. 행을 눌러 로트별로 볼 때는 `GET /inventory/by-lot?warehouseId&sectionId&skuId`를 쓴다.
-- 에러: 404(존재하지 않는 `warehouseId`/`sectionId`/`categoryId`/`skuId` 필터), 403(비담당 창고·구역)
+- 행을 눌러 로트별로 볼 때는 `GET /inventory/by-lot?warehouseId&sectionId&skuId`를 쓴다.
+- 에러: 400(`warehouseId`·`sectionId` 누락), 404(존재하지 않는 `warehouseId`/`sectionId`/`categoryId`/`skuId` 필터), 403(비담당 창고·구역)
 
 ## GET /inventory/by-lot — 로트 단위 재고
 
@@ -108,7 +109,7 @@
 ## GET /lots — 로트 마스터 목록 (P2)
 
 - Query: `skuId`, `supplierId`, `expiringBefore`(YYYY-MM-DD, 당일 포함), `keyword`(로트 번호), `page`, `size`, `sort`. 응답은 `data.items`와 `data.pageInfo`([ADR-032](../adr/032-pagination-and-sorting.md), 공통 규칙은 [conventions.md](conventions.md)).
-- 정렬: 기본은 `expiryDate` 오름차순(유통기한 없는 로트는 뒤, 같으면 `lotId` 오름차순). `sort` 가능 필드: `expiryDate`, `lotNumber`, `skuCode`, `supplierName`, `status`, `createdAt`, `unitCost`. `expiryDate`는 유통기한 없는 로트를 먼 미래로 보고 정렬한다.
+- 정렬: 기본은 `expiryDate` 오름차순(유통기한 없는 로트는 뒤, 같으면 `lotId` 오름차순). `sort` 가능 필드: `expiryDate`, `lotNumber`, `status`, `createdAt`, `unitCost`. `expiryDate`는 유통기한 없는 로트를 먼 미래로 보고 정렬한다. SKU 코드·공급처명 정렬은 제공하지 않는다(창고 관리자 범위에서 1초가 넘어서, #398). SKU·공급처는 `skuId`·`supplierId` 필터로 좁힌다.
 - 응답 항목: `lotId, lotNumber, skuId, skuCode, skuName, supplierId, supplierName, manufacturedDate, expiryDate, status, unitCost` (수량 미포함)
 - 범위: HQ_ADMIN 전체. WAREHOUSE_MANAGER는 담당 창고에 재고(InventoryLot) 또는 입고 완료 이력이 있는 로트만.
 - 에러: 400(`page`·`size` 범위, 허용되지 않은 `sort` 포함), 403(점주), 404(필터 대상 없음). 생성·수정 API 없음.

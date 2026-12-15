@@ -37,7 +37,7 @@ import lombok.RequiredArgsConstructor;
  *
  * <p>호출자의 트랜잭션에 참여하며, 명령을 순서대로 처리하다 하나라도 실패하면 예외로 트랜잭션 전체가 롤백된다
  * (all-or-nothing). 잠금 순서는 구역 행(section_id 오름차순) → 로트 행(lot_id 오름차순) → 재고 행(inventory_lot_id
- * 오름차순)으로 고정해 교착을 막는다. 경로마다 필요한 것만 잠근다(할당은 로트 → 재고 행, 피킹은 구역 → 재고 행).
+ * 오름차순)으로 고정해 교착을 막는다. 경로마다 필요한 것만 잠근다(할당·해제는 로트 → 재고 행, 피킹은 구역 → 로트 → 재고 행).
  * 로트 상태를 확인하는 경로(입고 반영·할당)는 로트를 잠근 뒤 읽는다. 락 없이 읽으면 MySQL에서 트랜잭션 앞부분의
  * 스냅샷을 봐 격리·폐기 전 상태로 판단한다(#379).
  */
@@ -127,7 +127,10 @@ public class InventoryStockService implements InventoryStockUseCase {
 
     @Override
     public List<StockLotView> release(List<StockQuantityCommand> commands) {
-        Map<Long, InventoryLot> locked = lockAll(commands.stream().map(StockQuantityCommand::inventoryLotId).toList());
+        List<Long> inventoryLotIds = commands.stream().map(StockQuantityCommand::inventoryLotId).toList();
+        // 해제는 로트 상태를 보지 않지만, 합계(ADR-036)를 갱신할 때 최신 로트 상태가 필요해 로트를 먼저 잠근다.
+        lockLots(inventoryLotRepository.findLotIdsByIds(inventoryLotIds));
+        Map<Long, InventoryLot> locked = lockAll(inventoryLotIds);
         for (StockQuantityCommand command : commands) {
             requirePositive(command.quantity(), "해제 수량");
             InventoryLot inventoryLot = locked.get(command.inventoryLotId());
@@ -155,7 +158,10 @@ public class InventoryStockService implements InventoryStockUseCase {
                         .orElseThrow(() -> new BusinessException(InventoryErrorCode.INVENTORY_NOT_FOUND,
                                 InventoryErrorCode.INVENTORY_NOT_FOUND.getDefaultMessage() + " (재고 " + id + ")")))
                 .toList());
-        Map<Long, InventoryLot> locked = lockAll(commands.stream().map(StockShipCommand::inventoryLotId).toList());
+        List<Long> inventoryLotIds = commands.stream().map(StockShipCommand::inventoryLotId).toList();
+        // 합계(ADR-036)를 갱신할 때 최신 로트 상태가 필요해 로트도 잠근다(구역 → 로트 → 재고 행).
+        lockLots(inventoryLotRepository.findLotIdsByIds(inventoryLotIds));
+        Map<Long, InventoryLot> locked = lockAll(inventoryLotIds);
         for (StockShipCommand command : commands) {
             requirePositive(command.allocatedQuantity(), "할당 수량");
             if (command.pickedQuantity() < 0 || command.pickedQuantity() > command.allocatedQuantity()) {

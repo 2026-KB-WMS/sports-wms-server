@@ -16,6 +16,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.kb.wms.inventory.adapter.out.persistence.InventorySkuSummaryRecorder;
 import com.kb.wms.common.paging.TestPages;
 import com.kb.wms.common.paging.SortDirection;
 import com.kb.wms.common.paging.PageResult;
@@ -93,6 +94,7 @@ class InventoryServiceIntegrationTest {
     @Autowired private WarehouseJpaRepository warehouseJpaRepository;
     @Autowired private WarehouseSectionJpaRepository warehouseSectionJpaRepository;
     @Autowired private EntityManager entityManager;
+    @Autowired private InventorySkuSummaryRecorder summaryRecorder;
 
     private Long skuId;
     private Long sectionR1;
@@ -361,7 +363,8 @@ class InventoryServiceIntegrationTest {
 
         assertError(() -> lotUseCase.getLots(LotSearchCondition.unscoped(-1L, null, null, null), LOT_PAGE, HQ), "SKU_NOT_FOUND");
 
-        // 있는 ID는 그대로 통과한다.
+        // 있는 ID는 그대로 통과한다. SKU×창고 합계는 커밋 직전에 반영되는데 이 테스트는 롤백되므로 직접 반영한다.
+        summaryRecorder.applyPending();
         assertThat(queryUseCase.getInventories(InventorySearchCondition.unscoped(skuId, null, null), SKU_PAGE, HQ).items()).isNotEmpty();
         assertThat(queryUseCase.getInventoriesByLot(
                 InventoryLotSearchCondition.unscoped(null, null, sectionR1, null, null, null, null), HQ)).isNotEmpty();

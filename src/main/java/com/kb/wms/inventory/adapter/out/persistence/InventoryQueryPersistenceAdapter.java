@@ -8,7 +8,9 @@ import java.util.stream.Collectors;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
@@ -18,6 +20,7 @@ import com.kb.wms.common.paging.SortDirection;
 import com.kb.wms.common.paging.SortOrder;
 import com.kb.wms.common.persistence.PageAdapter;
 import com.kb.wms.inventory.adapter.out.persistence.repository.InventoryLotJpaRepository;
+import com.kb.wms.inventory.adapter.out.persistence.repository.InventorySkuSummaryJpaRepository;
 import com.kb.wms.inventory.adapter.out.persistence.repository.InventoryTransactionJpaRepository;
 import com.kb.wms.inventory.adapter.out.persistence.repository.LotJpaRepository;
 import com.kb.wms.inventory.application.port.in.query.InventoryLotSearchCondition;
@@ -43,33 +46,45 @@ import lombok.RequiredArgsConstructor;
 public class InventoryQueryPersistenceAdapter implements InventoryQueryRepository {
 
     private final InventoryLotJpaRepository inventoryLotJpaRepository;
+    private final InventorySkuSummaryJpaRepository inventorySkuSummaryJpaRepository;
     private final InventoryTransactionJpaRepository inventoryTransactionJpaRepository;
     private final LotJpaRepository lotJpaRepository;
 
-    /** 유통기한이 없는 행을 뒤로 보내는 정렬 식(없으면 먼 미래로 본다). 오름차순이면 임박순, 내림차순이면 먼 순. */
-    private static final String EXPIRY_NULLS_LAST = "coalesce(l.expiryDate, {d '9999-12-31'})";
+    /** 재고 행의 정렬용 로트 유통기한(ADR-037). 없으면 9999-12-31이라 오름차순이면 임박순에 없는 행이 뒤로 간다. */
+    private static final String EXPIRY_NULLS_LAST = "il.lotExpirySortDate";
 
     @Override
     public PageResult<InventorySkuSummary> findSkuSummaries(InventorySearchCondition condition, PageCondition page) {
         Pageable pageable = PageAdapter.toPageable(page);
         boolean scoped = scoped(condition.warehouseIds());
-        // 정렬이 SKU 컬럼(s.*)뿐이면 SKU를 정렬순으로 먼저 고르고 그 SKU만 합산한다. 수량 합계 정렬은 기존 한 번에 조회.
+        // SKU×창고 합계(ADR-036)에서 SKU를 정렬순으로 먼저 고르고 그 SKU의 합계만 읽는다. 정렬 기준은 하나라
+        // SKU 컬럼(s.*) 정렬이면 SKU 테이블 순서로, 아니면 수량 합계 정렬(동점 정렬 s.skuId)로 합계 행만으로 고른다.
         if (pageable.getSort().stream().allMatch(o -> o.getProperty().startsWith("s."))) {
-            Page<Long> idPage = inventoryLotJpaRepository.findSkuIdsWithStock(
+            return PageAdapter.toPageResult(skuSummariesOf(inventorySkuSummaryJpaRepository.findSkuIdsBySkuColumns(
                     condition.skuId(), condition.warehouseId(), scoped, scopeIds(condition.warehouseIds()),
-                    keyword(condition.keyword()), pageable);
-            List<InventorySkuSummary> ordered = List.of();
-            if (!idPage.isEmpty()) {
-                Map<Long, InventorySkuSummary> byId = inventoryLotJpaRepository.findSkuSummariesByIds(
-                        idPage.getContent(), condition.warehouseId(), scoped, scopeIds(condition.warehouseIds()))
-                        .stream().collect(Collectors.toMap(InventorySkuSummary::skuId, Function.identity()));
-                ordered = idPage.getContent().stream().map(byId::get).toList();
-            }
-            return PageAdapter.toPageResult(new PageImpl<>(ordered, pageable, idPage.getTotalElements()), page);
+                    keyword(condition.keyword()), pageable), condition, pageable), page);
         }
-        return PageAdapter.toPageResult(inventoryLotJpaRepository.findSkuSummaries(
-                condition.skuId(), condition.warehouseId(), scoped,
-                scopeIds(condition.warehouseIds()), keyword(condition.keyword()), pageable), page);
+        Pageable bySummarySkuId = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(),
+                Sort.by(pageable.getSort().stream()
+                        .map(o -> o.getProperty().equals("s.skuId") ? o.withProperty("x.skuId") : o)
+                        .toList()));
+        return PageAdapter.toPageResult(skuSummariesOf(inventorySkuSummaryJpaRepository.findSkuIdsByQuantity(
+                condition.skuId(), condition.warehouseId(), scoped, scopeIds(condition.warehouseIds()),
+                keyword(condition.keyword()), bySummarySkuId), condition, pageable), page);
+    }
+
+    /** 2단계: 뽑아 둔 SKU의 합계를 읽어 1단계 순서대로 채운다. */
+    private Page<InventorySkuSummary> skuSummariesOf(Page<Long> idPage, InventorySearchCondition condition,
+                                                     Pageable pageable) {
+        List<InventorySkuSummary> ordered = List.of();
+        if (!idPage.isEmpty()) {
+            Map<Long, InventorySkuSummary> byId = inventorySkuSummaryJpaRepository.findSkuSummariesByIds(
+                    idPage.getContent(), condition.warehouseId(), scoped(condition.warehouseIds()),
+                    scopeIds(condition.warehouseIds()))
+                    .stream().collect(Collectors.toMap(InventorySkuSummary::skuId, Function.identity()));
+            ordered = idPage.getContent().stream().map(byId::get).toList();
+        }
+        return new PageImpl<>(ordered, pageable, idPage.getTotalElements());
     }
 
     @Override
@@ -83,7 +98,66 @@ public class InventoryQueryPersistenceAdapter implements InventoryQueryRepositor
 
     @Override
     public PageResult<InventoryLotView> findLotViews(InventoryLotSearchCondition condition, PageCondition page) {
-        return PageAdapter.toPageResult(lotViewPage(condition, PageAdapter.toPageable(page)), page);
+        Pageable pageable = PageAdapter.toPageable(page);
+        return PageAdapter.toPageResult(lotViewPageByIds(condition, pageable), page);
+    }
+
+    /**
+     * 1단계: 정렬 기준은 하나(+ 동점 정렬 il.inventoryLotId)라, 그 기준이 있는 테이블만 조인해 ID를 뽑는다.
+     * 네 테이블을 다 조인하고 정렬하면 SKU·구역 코드 정렬이 1.6초, 필요한 테이블만 조인하면 0.4~0.7초다.
+     */
+    private Page<Long> lotViewIds(InventoryLotSearchCondition condition, Pageable pageable) {
+        Long skuId = condition.skuId();
+        Long warehouseId = condition.warehouseId();
+        Long sectionId = condition.sectionId();
+        Long lotId = condition.lotId();
+        boolean includeEmpty = Boolean.TRUE.equals(condition.includeEmpty());
+        boolean scoped = scoped(condition.warehouseIds());
+        List<Long> scopeIds = scopeIds(condition.warehouseIds());
+        if (sortsOn(pageable, "s.")) {
+            return inventoryLotJpaRepository.findLotViewIdsBySkuColumns(skuId, warehouseId, sectionId, lotId,
+                    condition.expiringBefore(), condition.qualityStatus(), includeEmpty, scoped, scopeIds, pageable);
+        }
+        if (sortsOn(pageable, "ws.")) {
+            return inventoryLotJpaRepository.findLotViewIdsBySectionColumns(skuId, warehouseId, sectionId, lotId,
+                    condition.expiringBefore(), condition.qualityStatus(), includeEmpty, scoped, scopeIds, pageable);
+        }
+        if (pageable.getSort().stream().allMatch(o -> o.getProperty().startsWith("il."))) {
+            return inventoryLotJpaRepository.findLotViewIdsByInventoryColumns(skuId, warehouseId, sectionId, lotId,
+                    condition.expiringBefore(), condition.qualityStatus(), includeEmpty, scoped, scopeIds, pageable);
+        }
+        return inventoryLotJpaRepository.findLotViewIds(skuId, warehouseId, sectionId, lotId,
+                condition.expiringBefore(), condition.qualityStatus(), includeEmpty, scoped, scopeIds, pageable);
+    }
+
+    /** 로트 목록의 유통기한 정렬식. LotController의 정렬 규칙과 같아야 창고×로트 소속 경로를 탄다. */
+    private static final String LOT_EXPIRY_SORT = "coalesce(l.expiryDate, {d '9999-12-31'})";
+
+    private static boolean sortsByLotExpiry(Pageable pageable) {
+        return pageable.getSort().stream().allMatch(o -> o.getProperty().equals(LOT_EXPIRY_SORT)
+                || o.getProperty().equals("l.lotId"));
+    }
+
+    /** 유통기한 정렬을 창고×로트 소속의 정렬용 유통기한과 로트 ID로 바꾼다. 둘 다 lot의 값과 같다. */
+    private static Pageable onWarehouseLot(Pageable pageable) {
+        return PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), Sort.by(pageable.getSort().stream()
+                .map(o -> o.withProperty(o.getProperty().equals(LOT_EXPIRY_SORT) ? "lw.lotExpirySortDate" : "lw.lotId"))
+                .toList()));
+    }
+
+    private static boolean sortsOn(Pageable pageable, String alias) {
+        return pageable.getSort().stream().anyMatch(o -> o.getProperty().startsWith(alias));
+    }
+
+    private Page<InventoryLotView> lotViewPageByIds(InventoryLotSearchCondition condition, Pageable pageable) {
+        Page<Long> idPage = lotViewIds(condition, pageable);
+        if (idPage.isEmpty()) {
+            return new PageImpl<>(List.of(), pageable, idPage.getTotalElements());
+        }
+        Map<Long, InventoryLotView> byId = inventoryLotJpaRepository.findLotViewsByIds(idPage.getContent()).stream()
+                .collect(Collectors.toMap(InventoryLotView::inventoryLotId, Function.identity()));
+        List<InventoryLotView> ordered = idPage.getContent().stream().map(byId::get).toList();
+        return new PageImpl<>(ordered, pageable, idPage.getTotalElements());
     }
 
     @Override
@@ -174,10 +248,33 @@ public class InventoryQueryPersistenceAdapter implements InventoryQueryRepositor
 
     @Override
     public PageResult<LotSummary> findLots(LotSearchCondition condition, PageCondition page) {
-        return PageAdapter.toPageResult(lotJpaRepository.findSummaries(
-                null, condition.skuId(), condition.supplierId(), condition.expiringBefore(),
-                keyword(condition.keyword()), scoped(condition.warehouseIds()), scopeIds(condition.warehouseIds()),
-                PageAdapter.toPageable(page)), page);
+        Pageable pageable = PageAdapter.toPageable(page);
+        Page<Long> idPage = lotIds(condition, pageable);
+        if (idPage.isEmpty()) {
+            return PageAdapter.toPageResult(new PageImpl<>(List.of(), pageable, idPage.getTotalElements()), page);
+        }
+        Map<Long, LotSummary> byId = lotJpaRepository.findSummariesByIds(idPage.getContent()).stream()
+                .collect(Collectors.toMap(LotSummary::lotId, Function.identity()));
+        List<LotSummary> ordered = idPage.getContent().stream().map(byId::get).toList();
+        return PageAdapter.toPageResult(new PageImpl<>(ordered, pageable, idPage.getTotalElements()), page);
+    }
+
+    /**
+     * 로트 목록 1단계: 정렬은 로트 컬럼뿐이라 로트만 읽어 ID를 뽑는다. SKU 코드·공급처명 정렬은 소속 로트 전부를
+     * 조인한 뒤 정렬해야 해서(창고 관리자 1~1.4초) 제공하지 않는다(#398).
+     */
+    private Page<Long> lotIds(LotSearchCondition condition, Pageable pageable) {
+        Long skuId = condition.skuId();
+        Long supplierId = condition.supplierId();
+        String keyword = keyword(condition.keyword());
+        boolean scoped = scoped(condition.warehouseIds());
+        List<Long> scopeIds = scopeIds(condition.warehouseIds());
+        if (scoped && scopeIds.size() == 1 && sortsByLotExpiry(pageable)) {
+            return lotJpaRepository.findWarehouseLotIds(scopeIds.get(0), skuId, supplierId,
+                    condition.expiringBefore(), keyword, onWarehouseLot(pageable));
+        }
+        return lotJpaRepository.findSummaryIds(null, skuId, supplierId, condition.expiringBefore(),
+                keyword, scoped, scopeIds, pageable);
     }
 
     @Override

@@ -40,6 +40,7 @@ class InventoryListSortIntegrationTest {
 
     @Autowired private InventoryQueryUseCase inventoryQueryUseCase;
     @Autowired private LotUseCase lotUseCase;
+    @Autowired private com.kb.wms.inventory.application.port.out.InventoryQueryRepository inventoryQueryRepository;
 
     @Test
     @DisplayName("SKU별 재고 목록은 허용된 모든 정렬 필드로 조회된다")
@@ -51,8 +52,9 @@ class InventoryListSortIntegrationTest {
     @Test
     @DisplayName("구역별 재고 목록은 허용된 모든 정렬 필드로 조회된다")
     void inventoriesBySection_allSortFields() {
-        forEachSort(InventoryController.SECTION_SORT, page -> inventoryQueryUseCase.getInventoriesBySection(
-                InventorySectionSearchCondition.unscoped(null, null, null, null, null), page, HQ));
+        // 서비스는 창고·구역을 필수로 받아 존재를 확인하므로, 빈 DB에서는 쿼리 포트를 직접 부른다.
+        forEachSort(InventoryController.SECTION_SORT, page -> inventoryQueryRepository.findSectionSummaries(
+                InventorySectionSearchCondition.unscoped(null, null, null, null, null), page));
     }
 
     @Test

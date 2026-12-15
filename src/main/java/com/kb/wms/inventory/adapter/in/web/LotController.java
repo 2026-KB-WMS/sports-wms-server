@@ -53,8 +53,6 @@ public class LotController {
     static final SortSpec LIST_SORT = SortSpec.builder()
             .field("expiryDate", "coalesce(l.expiryDate, {d '9999-12-31'})")
             .field("lotNumber", "l.lotNumber")
-            .field("skuCode", "s.skuCode")
-            .field("supplierName", "su.name")
             .field("status", "l.status")
             .field("createdAt", "l.createdAt")
             .field("unitCost", "l.unitCost")

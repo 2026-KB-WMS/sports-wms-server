@@ -17,7 +17,7 @@
 | [003](003-master-data-owned-by-hq.md) | 마스터 데이터 관리 주체를 본사 관리자로 일원화 | Accepted | 2026-09-21 |
 | [004](004-lot-find-or-create-on-inspect.md) | Lot은 별도 생성 API 없이 입고 검수 트랜잭션 내 find-or-create로 생성 | Accepted | 2026-09-21 |
 | [005](005-entity-reference-by-id.md) | 엔티티 참조는 도메인 구분 없이 전부 ID 참조 (Long xxxId) | Accepted (개정) | 2026-09-22 |
-| [006](006-inventory-pessimistic-lock.md) | 재고 수량 갱신에 비관적 락(PESSIMISTIC_WRITE) 사용 | Accepted | 2026-09-24 |
+| [006](006-inventory-pessimistic-lock.md) | 재고 수량 갱신에 비관적 락(PESSIMISTIC_WRITE) 사용 | Accepted (2026-12-15 개정: 재고 행을 바꾸는 모든 경로는 로트를 먼저 잠근다) | 2026-09-24 |
 | [007](007-inventory-query-jpql-cross-domain-join.md) | 재고 조회 API는 도메인 간 테이블을 JPQL로 직접 조인 | Accepted | 2026-09-24 |
 | [008](008-inventory-two-tier-exceptions.md) | 재고 도메인은 가드 예외와 사용자 응답 오류(ErrorCode)를 2단으로 분리 | Accepted | 2026-09-24 |
 | [009](009-sku-option-value-embedded-id.md) | sku_option_value 복합키는 @Embeddable/@EmbeddedId로 구현 | Accepted | 2026-09-24 |
@@ -43,7 +43,10 @@
 | [029](029-purchase-order-line-supplier.md) | 창고 발주의 공급처는 발주 라인 단위로 배정하고, SKU-공급처는 다대다로 매핑한다 | Accepted | 2026-10-15 |
 | [030](030-supplier-order-split.md) | 창고 발주 요청과 공급처 발주서를 분리한다 | Accepted | 2026-10-15 |
 | [031](031-flyway-baseline-squash.md) | Flyway 마이그레이션을 단일 baseline으로 통합하고, 이후 변경은 V2부터 쌓는다 | Accepted | 2026-10-15 |
-| [032](032-pagination-and-sorting.md) | 목록 API 페이지네이션·정렬 규칙 — 필요한 목록에만 적용하고, 정렬 필드는 API별 화이트리스트로 제한한다 | Accepted (2026-12-14 개정: 시간 기록 목록 기간 필수) | 2026-10-16 |
+| [032](032-pagination-and-sorting.md) | 목록 API 페이지네이션·정렬 규칙 — 필요한 목록에만 적용하고, 정렬 필드는 API별 화이트리스트로 제한한다 | Accepted (2026-12-14 개정: 시간 기록 목록 기간 필수, 2026-12-15: 재고 부족·구역별 재고 창고 필수) | 2026-10-16 |
 | [033](033-dashboard-readonly-aggregation.md) | 대시보드는 엔티티 없는 읽기 전용 도메인으로 두고, 집계는 조회 전용 쿼리 조인으로 처리한다 | Accepted | 2026-10-24 |
 | [034](034-document-no-sequence.md) | 업무 번호는 종류별 번호표 행을 잠그고 올려 발급한다 | Accepted | 2026-12-06 |
 | [035](035-lock-conflict-error-code.md) | 잠금 실패 응답은 409를 유지하고 errorCode만 LOCK_CONFLICT로 분리한다 | Accepted | 2026-12-06 |
+| [036](036-inventory-sku-summary.md) | 전체 재고 목록은 SKU×창고 합계 테이블을 같은 트랜잭션에서 갱신해 읽는다 | Accepted | 2026-12-15 |
+| [037](037-inventory-lot-expiry-sort-date.md) | 로트별 재고의 유통기한 정렬은 재고 행에 복사한 정렬용 값으로 한다 | Accepted | 2026-12-15 |
+| [038](038-lot-warehouse-membership.md) | 창고 관리자의 로트 목록 범위는 창고×로트 소속 테이블로 확인한다 | Accepted | 2026-12-15 |

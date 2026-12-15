@@ -61,14 +61,14 @@ public class InventoryController {
     private final InventoryQueryUseCase inventoryQueryUseCase;
     private final InventoryAdjustmentUseCase inventoryAdjustmentUseCase;
 
-    /** 목록 정렬 규칙. 기본은 SKU 코드순. */
+    /** 목록 정렬 규칙. 기본은 SKU 코드순. 수량은 SKU×창고 합계(x, ADR-036)의 합이다. */
     static final SortSpec SKU_SORT = SortSpec.builder()
             .field("skuCode", "s.skuCode")
             .field("skuName", "s.name")
-            .field("totalQuantity", "sum(il.onHandQuantity)")
-            .field("availableQuantity", "sum(case when il.qualityStatus = com.kb.wms.inventory.domain.enums.QualityStatus.AVAILABLE and l.status = com.kb.wms.inventory.domain.enums.LotStatus.AVAILABLE then il.onHandQuantity - il.allocatedQuantity else 0L end)")
-            .field("allocatedQuantity", "sum(il.allocatedQuantity)")
-            .field("defectiveQuantity", "sum(case when il.qualityStatus = com.kb.wms.inventory.domain.enums.QualityStatus.DEFECTIVE then il.onHandQuantity else 0L end)")
+            .field("totalQuantity", "sum(x.totalQuantity)")
+            .field("availableQuantity", "sum(x.availableQuantity)")
+            .field("allocatedQuantity", "sum(x.allocatedQuantity)")
+            .field("defectiveQuantity", "sum(x.defectiveQuantity)")
             .defaultOrder("skuCode", SortDirection.ASC)
             .tieBreaker("s.skuId")
             .build();
@@ -91,9 +91,9 @@ public class InventoryController {
             .tieBreaker("ws.sectionId", "s.skuId")
             .build();
 
-    /** 로트별 정렬 규칙. 기본은 유통기한 임박순(없으면 뒤로). */
+    /** 로트별 정렬 규칙. 기본은 유통기한 임박순(없으면 뒤로). 유통기한은 재고 행의 정렬용 복사본(ADR-037)으로 정렬한다. */
     static final SortSpec LOT_VIEW_SORT = SortSpec.builder()
-            .field("expiryDate", "coalesce(l.expiryDate, {d '9999-12-31'})")
+            .field("expiryDate", "il.lotExpirySortDate")
             .field("lotNumber", "l.lotNumber")
             .field("skuCode", "s.skuCode")
             .field("sectionCode", "ws.sectionCode")

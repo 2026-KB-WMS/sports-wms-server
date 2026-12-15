@@ -6,10 +6,14 @@ import java.util.Optional;
 
 import org.springframework.stereotype.Component;
 
+import com.kb.wms.inventory.adapter.out.persistence.entity.InventoryLotJpaEntity;
 import com.kb.wms.inventory.adapter.out.persistence.entity.LotJpaEntity;
+import com.kb.wms.inventory.adapter.out.persistence.repository.InventoryLotJpaRepository;
 import com.kb.wms.inventory.adapter.out.persistence.repository.LotJpaRepository;
 import com.kb.wms.inventory.application.port.out.LotRepository;
 import com.kb.wms.inventory.domain.entity.Lot;
+import com.kb.wms.inventory.domain.enums.LotStatus;
+import com.kb.wms.inventory.domain.enums.QualityStatus;
 
 import lombok.RequiredArgsConstructor;
 
@@ -18,10 +22,33 @@ import lombok.RequiredArgsConstructor;
 public class LotPersistenceAdapter implements LotRepository {
 
     private final LotJpaRepository lotJpaRepository;
+    private final InventoryLotJpaRepository inventoryLotJpaRepository;
+    private final InventorySkuSummaryRecorder summaryRecorder;
 
+    /**
+     * 로트가 가용 ↔ 비가용으로 바뀌면 그 로트 재고 행의 가용 수량만큼 SKU×창고 합계의 가용을 옮긴다(ADR-036).
+     * 이전 상태와 재고 행은 영속성 컨텍스트의 엔티티에서 읽는다. 로트 상태 변경은 로트와 재고 행을 모두 잠가 둔다.
+     */
     @Override
     public Lot save(Lot lot) {
-        return lotJpaRepository.save(LotJpaEntity.fromDomain(lot)).toDomain();
+        Boolean wasAvailable = lot.getLotId() == null ? null : lotJpaRepository.findById(lot.getLotId())
+                .map(current -> current.getStatus() == LotStatus.AVAILABLE).orElse(null);
+
+        Lot saved = lotJpaRepository.save(LotJpaEntity.fromDomain(lot)).toDomain();
+
+        if (wasAvailable != null && wasAvailable != saved.isAvailable()) {
+            int sign = saved.isAvailable() ? 1 : -1;
+            for (InventoryLotJpaEntity row : inventoryLotJpaRepository.findAllByLotId(saved.getLotId())) {
+                if (row.getQualityStatus() != QualityStatus.AVAILABLE) {
+                    continue;
+                }
+                long available = row.getOnHandQuantity() - row.getAllocatedQuantity();
+                summaryRecorder.add(saved.getSkuId(),
+                        inventoryLotJpaRepository.findWarehouseIdBySectionId(row.getSectionId()).orElseThrow(),
+                        new InventorySkuSummaryRecorder.Delta(0, sign * available, 0, 0), false);
+            }
+        }
+        return saved;
     }
 
     @Override

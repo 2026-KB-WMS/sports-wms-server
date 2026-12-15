@@ -257,19 +257,35 @@ class InventoryQueryServiceTest {
     }
 
     @Test
-    @DisplayName("구역 × SKU 집계: 창고를 생략하면 담당 창고 목록으로 좁히고, 비담당 창고·구역은 403이다")
+    @DisplayName("구역 × SKU 집계: 창고·구역은 필수이고, 담당 창고의 구역이면 그 구역으로 조회하며, 비담당 창고·구역은 403이다")
     void getInventoriesBySection_scope() {
-        List<Long> scope = List.of(1L, 2L);
-        when(inventoryQueryRepository.findSectionSummaries(
-                new InventorySectionSearchCondition(null, null, null, null, null, scope), SECTION_PAGE)).thenReturn(TestPages.resultOf(List.of()));
+        for (InventorySectionSearchCondition missing : List.of(
+                InventorySectionSearchCondition.unscoped(null, null, null, null, null),
+                InventorySectionSearchCondition.unscoped(1L, null, null, null, null),
+                InventorySectionSearchCondition.unscoped(null, 5L, null, null, null))) {
+            assertThatThrownBy(() -> inventoryQueryService.getInventoriesBySection(missing, SECTION_PAGE, manager))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode()).isEqualTo(ErrorCode.VALIDATION_ERROR);
+        }
+
+        when(inventoryQueryRepository.findWarehouseIdOfSection(5L)).thenReturn(Optional.of(1L));
+        when(inventoryQueryRepository.existsWarehouse(1L)).thenReturn(true);
+        when(inventoryQueryRepository.existsSection(5L)).thenReturn(true);
+        InventorySectionSearchCondition expected = new InventorySectionSearchCondition(1L, 5L, null, null, null, null);
+        when(inventoryQueryRepository.findSectionSummaries(expected, SECTION_PAGE)).thenReturn(TestPages.resultOf(List.of()));
 
         inventoryQueryService.getInventoriesBySection(
-                InventorySectionSearchCondition.unscoped(null, null, null, null, null), SECTION_PAGE, manager);
+                InventorySectionSearchCondition.unscoped(1L, 5L, null, null, null), SECTION_PAGE, manager);
 
-        verify(inventoryQueryRepository).findSectionSummaries(
-                new InventorySectionSearchCondition(null, null, null, null, null, scope), SECTION_PAGE);
+        verify(inventoryQueryRepository).findSectionSummaries(expected, SECTION_PAGE);
         assertThatThrownBy(() -> inventoryQueryService.getInventoriesBySection(
-                InventorySectionSearchCondition.unscoped(9L, null, null, null, null), SECTION_PAGE, manager))
+                InventorySectionSearchCondition.unscoped(9L, 5L, null, null, null), SECTION_PAGE, manager))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCodeName())
+                .isEqualTo(ErrorCode.FORBIDDEN.name());
+        when(inventoryQueryRepository.findWarehouseIdOfSection(7L)).thenReturn(Optional.of(3L));
+        assertThatThrownBy(() -> inventoryQueryService.getInventoriesBySection(
+                InventorySectionSearchCondition.unscoped(1L, 7L, null, null, null), SECTION_PAGE, manager))
                 .isInstanceOf(BusinessException.class)
                 .extracting(e -> ((BusinessException) e).getErrorCodeName())
                 .isEqualTo(ErrorCode.FORBIDDEN.name());
@@ -279,9 +295,11 @@ class InventoryQueryServiceTest {
     @DisplayName("구역 × SKU 집계: 없는 카테고리로 필터하면 404 CATEGORY_NOT_FOUND다")
     void getInventoriesBySection_categoryNotFound() {
         when(inventoryQueryRepository.existsCategory(99L)).thenReturn(false);
+        when(inventoryQueryRepository.existsWarehouse(1L)).thenReturn(true);
+        when(inventoryQueryRepository.existsSection(5L)).thenReturn(true);
 
         assertThatThrownBy(() -> inventoryQueryService.getInventoriesBySection(
-                InventorySectionSearchCondition.unscoped(null, null, 99L, null, null), SECTION_PAGE, HQ))
+                InventorySectionSearchCondition.unscoped(1L, 5L, 99L, null, null), SECTION_PAGE, HQ))
                 .isInstanceOf(BusinessException.class)
                 .extracting(e -> ((BusinessException) e).getErrorCodeName())
                 .isEqualTo(InventoryErrorCode.CATEGORY_NOT_FOUND.name());

@@ -16,7 +16,6 @@ import com.kb.wms.inventory.adapter.out.persistence.entity.InventoryLotJpaEntity
 import com.kb.wms.inventory.application.port.in.result.InventoryDetail;
 import com.kb.wms.inventory.application.port.in.result.InventoryLotView;
 import com.kb.wms.inventory.application.port.in.result.InventorySectionSummary;
-import com.kb.wms.inventory.application.port.in.result.InventorySkuSummary;
 import com.kb.wms.inventory.application.port.in.result.LowStockItem;
 import com.kb.wms.inventory.domain.enums.QualityStatus;
 
@@ -32,6 +31,9 @@ public interface InventoryLotJpaRepository extends JpaRepository<InventoryLotJpa
 
     @Query("select distinct il.lotId from InventoryLotJpaEntity il where il.inventoryLotId in :ids")
     List<Long> findLotIdsByIds(@Param("ids") Collection<Long> inventoryLotIds);
+
+    /** 로트 상태 변경 때 합계를 옮기려고 읽는다. 호출 전에 같은 행을 잠금 조회해 두어야 최신 값이다. */
+    List<InventoryLotJpaEntity> findAllByLotId(Long lotId);
 
     // ---------- 잠금 조회 (SELECT ... FOR UPDATE) ----------
 
@@ -97,100 +99,6 @@ public interface InventoryLotJpaRepository extends JpaRepository<InventoryLotJpa
               and (il.onHandQuantity > 0 or il.allocatedQuantity > 0)
             """)
     boolean existsStockInWarehouse(@Param("warehouseId") Long warehouseId);
-
-    @Query(value = """
-            select new com.kb.wms.inventory.application.port.in.result.InventorySkuSummary(
-                s.skuId, s.skuCode, s.name, s.unit,
-                sum(il.onHandQuantity),
-                sum(case when il.qualityStatus = com.kb.wms.inventory.domain.enums.QualityStatus.AVAILABLE
-                          and l.status = com.kb.wms.inventory.domain.enums.LotStatus.AVAILABLE
-                         then il.onHandQuantity - il.allocatedQuantity else 0L end),
-                sum(il.allocatedQuantity),
-                sum(case when il.qualityStatus = com.kb.wms.inventory.domain.enums.QualityStatus.DEFECTIVE
-                         then il.onHandQuantity else 0L end))
-            from InventoryLotJpaEntity il
-            join LotJpaEntity l on l.lotId = il.lotId
-            join ProductSkuJpaEntity s on s.skuId = l.skuId
-            join WarehouseSectionJpaEntity ws on ws.sectionId = il.sectionId
-            where (:skuId is null or s.skuId = :skuId)
-              and (:warehouseId is null or ws.warehouseId = :warehouseId)
-              and (:scoped = false or ws.warehouseId in :warehouseIds)
-              and (:keyword is null
-                   or lower(s.skuCode) like lower(concat('%', :keyword, '%'))
-                   or lower(s.name) like lower(concat('%', :keyword, '%')))
-            group by s.skuId, s.skuCode, s.name, s.unit
-            """,
-            countQuery = """
-            select count(distinct s.skuId)
-            from InventoryLotJpaEntity il
-            join LotJpaEntity l on l.lotId = il.lotId
-            join ProductSkuJpaEntity s on s.skuId = l.skuId
-            join WarehouseSectionJpaEntity ws on ws.sectionId = il.sectionId
-            where (:skuId is null or s.skuId = :skuId)
-              and (:warehouseId is null or ws.warehouseId = :warehouseId)
-              and (:scoped = false or ws.warehouseId in :warehouseIds)
-              and (:keyword is null
-                   or lower(s.skuCode) like lower(concat('%', :keyword, '%'))
-                   or lower(s.name) like lower(concat('%', :keyword, '%')))
-            """)
-    Page<InventorySkuSummary> findSkuSummaries(@Param("skuId") Long skuId,
-                                               @Param("warehouseId") Long warehouseId,
-                                               @Param("scoped") boolean scoped,
-                                               @Param("warehouseIds") Collection<Long> warehouseIds,
-                                               @Param("keyword") String keyword,
-            Pageable pageable);
-
-    /**
-     * SKU별 재고 목록 1단계: 재고가 있는 SKU의 ID만 SKU 테이블 순서(코드·이름)로 뽑는다.
-     * 재고 전체를 합산하지 않고 SKU마다 재고 존재 여부만 확인하므로 앞 50건에서 멈춘다. 정렬은 {@code s.*}일 때만 쓴다.
-     */
-    @Query("""
-            select s.skuId
-            from ProductSkuJpaEntity s
-            where (:skuId is null or s.skuId = :skuId)
-              and (:keyword is null
-                   or lower(s.skuCode) like lower(concat('%', :keyword, '%'))
-                   or lower(s.name) like lower(concat('%', :keyword, '%')))
-              and exists (
-                    select 1
-                    from InventoryLotJpaEntity il
-                    join LotJpaEntity l on l.lotId = il.lotId
-                    join WarehouseSectionJpaEntity ws on ws.sectionId = il.sectionId
-                    where l.skuId = s.skuId
-                      and (:warehouseId is null or ws.warehouseId = :warehouseId)
-                      and (:scoped = false or ws.warehouseId in :warehouseIds))
-            """)
-    Page<Long> findSkuIdsWithStock(@Param("skuId") Long skuId,
-                                   @Param("warehouseId") Long warehouseId,
-                                   @Param("scoped") boolean scoped,
-                                   @Param("warehouseIds") Collection<Long> warehouseIds,
-                                   @Param("keyword") String keyword,
-                                   Pageable pageable);
-
-    /** SKU별 재고 목록 2단계: 뽑아 둔 SKU의 재고만 합산한다. 창고 조건은 합계에도 그대로 적용한다. */
-    @Query("""
-            select new com.kb.wms.inventory.application.port.in.result.InventorySkuSummary(
-                s.skuId, s.skuCode, s.name, s.unit,
-                sum(il.onHandQuantity),
-                sum(case when il.qualityStatus = com.kb.wms.inventory.domain.enums.QualityStatus.AVAILABLE
-                          and l.status = com.kb.wms.inventory.domain.enums.LotStatus.AVAILABLE
-                         then il.onHandQuantity - il.allocatedQuantity else 0L end),
-                sum(il.allocatedQuantity),
-                sum(case when il.qualityStatus = com.kb.wms.inventory.domain.enums.QualityStatus.DEFECTIVE
-                         then il.onHandQuantity else 0L end))
-            from InventoryLotJpaEntity il
-            join LotJpaEntity l on l.lotId = il.lotId
-            join ProductSkuJpaEntity s on s.skuId = l.skuId
-            join WarehouseSectionJpaEntity ws on ws.sectionId = il.sectionId
-            where s.skuId in :skuIds
-              and (:warehouseId is null or ws.warehouseId = :warehouseId)
-              and (:scoped = false or ws.warehouseId in :warehouseIds)
-            group by s.skuId, s.skuCode, s.name, s.unit
-            """)
-    List<InventorySkuSummary> findSkuSummariesByIds(@Param("skuIds") Collection<Long> skuIds,
-                                                    @Param("warehouseId") Long warehouseId,
-                                                    @Param("scoped") boolean scoped,
-                                                    @Param("warehouseIds") Collection<Long> warehouseIds);
 
     @Query(value = """
             select new com.kb.wms.inventory.application.port.in.result.InventorySectionSummary(
@@ -272,21 +180,7 @@ public interface InventoryLotJpaRepository extends JpaRepository<InventoryLotJpa
               and (:qualityStatus is null or il.qualityStatus = :qualityStatus)
               and (:includeEmpty = true or il.onHandQuantity > 0)
             """,
-            countQuery = """
-            select count(il)
-            from InventoryLotJpaEntity il
-            join LotJpaEntity l on l.lotId = il.lotId
-            join ProductSkuJpaEntity s on s.skuId = l.skuId
-            join WarehouseSectionJpaEntity ws on ws.sectionId = il.sectionId
-            where (:skuId is null or s.skuId = :skuId)
-              and (:warehouseId is null or ws.warehouseId = :warehouseId)
-              and (:scoped = false or ws.warehouseId in :warehouseIds)
-              and (:sectionId is null or il.sectionId = :sectionId)
-              and (:lotId is null or il.lotId = :lotId)
-              and (:expiringBefore is null or l.expiryDate <= :expiringBefore)
-              and (:qualityStatus is null or il.qualityStatus = :qualityStatus)
-              and (:includeEmpty = true or il.onHandQuantity > 0)
-            """)
+            countQuery = LOT_VIEW_COUNT)
     Page<InventoryLotView> findLotViews(@Param("skuId") Long skuId,
                                         @Param("warehouseId") Long warehouseId,
                                         @Param("sectionId") Long sectionId,
@@ -297,6 +191,150 @@ public interface InventoryLotJpaRepository extends JpaRepository<InventoryLotJpa
                                         @Param("scoped") boolean scoped,
                                         @Param("warehouseIds") Collection<Long> warehouseIds,
             Pageable pageable);
+
+    /**
+     * 로트별 재고 건수. 재고 테이블만 세고 다른 테이블 조건은 조건이 있을 때만 하위 쿼리로 확인한다.
+     * 네 테이블을 조인해 세면 조건이 없어도 0.9초, 재고 테이블만 세면 0.08초다.
+     */
+    String LOT_VIEW_COUNT = """
+            select count(il)
+            from InventoryLotJpaEntity il
+            where (:skuId is null or il.lotId in (
+                    select l.lotId from LotJpaEntity l where l.skuId = :skuId))
+              and (:warehouseId is null or il.sectionId in (
+                    select ws.sectionId from WarehouseSectionJpaEntity ws where ws.warehouseId = :warehouseId))
+              and (:scoped = false or il.sectionId in (
+                    select ws.sectionId from WarehouseSectionJpaEntity ws where ws.warehouseId in :warehouseIds))
+              and (:sectionId is null or il.sectionId = :sectionId)
+              and (:lotId is null or il.lotId = :lotId)
+              and (:expiringBefore is null or il.lotExpirySortDate <= :expiringBefore)
+              and (:qualityStatus is null or il.qualityStatus = :qualityStatus)
+              and (:includeEmpty = true or il.onHandQuantity > 0)
+            """;
+
+    /**
+     * 로트별 재고 1단계: 정렬이 로트 컬럼({@code l.*}, 가용 수량)일 때 재고·로트만 조인해 재고 ID를 정렬순으로 뽑는다.
+     * 기본 정렬(유통기한 임박순)은 재고 행의 정렬용 유통기한 인덱스를 앞에서부터 읽고 멈춘다(ADR-037).
+     */
+    @Query(value = """
+            select il.inventoryLotId
+            from InventoryLotJpaEntity il
+            join LotJpaEntity l on l.lotId = il.lotId
+            where (:skuId is null or l.skuId = :skuId)
+              and (:warehouseId is null or il.sectionId in (
+                    select ws.sectionId from WarehouseSectionJpaEntity ws where ws.warehouseId = :warehouseId))
+              and (:scoped = false or il.sectionId in (
+                    select ws.sectionId from WarehouseSectionJpaEntity ws where ws.warehouseId in :warehouseIds))
+              and (:sectionId is null or il.sectionId = :sectionId)
+              and (:lotId is null or il.lotId = :lotId)
+              and (:expiringBefore is null or il.lotExpirySortDate <= :expiringBefore)
+              and (:qualityStatus is null or il.qualityStatus = :qualityStatus)
+              and (:includeEmpty = true or il.onHandQuantity > 0)
+            """,
+            countQuery = LOT_VIEW_COUNT)
+    Page<Long> findLotViewIds(@Param("skuId") Long skuId,
+                              @Param("warehouseId") Long warehouseId,
+                              @Param("sectionId") Long sectionId,
+                              @Param("lotId") Long lotId,
+                              @Param("expiringBefore") LocalDate expiringBefore,
+                              @Param("qualityStatus") QualityStatus qualityStatus,
+                              @Param("includeEmpty") boolean includeEmpty,
+                              @Param("scoped") boolean scoped,
+                              @Param("warehouseIds") Collection<Long> warehouseIds,
+                              Pageable pageable);
+
+    /** 로트별 재고 1단계의 재고 행 조건. SKU 조건은 조인한 테이블에 따라 쿼리마다 따로 붙인다. */
+    String LOT_VIEW_ID_FILTER = """
+              and (:warehouseId is null or il.sectionId in (
+                    select ws2.sectionId from WarehouseSectionJpaEntity ws2 where ws2.warehouseId = :warehouseId))
+              and (:scoped = false or il.sectionId in (
+                    select ws2.sectionId from WarehouseSectionJpaEntity ws2 where ws2.warehouseId in :warehouseIds))
+              and (:sectionId is null or il.sectionId = :sectionId)
+              and (:lotId is null or il.lotId = :lotId)
+              and (:expiringBefore is null or il.lotExpirySortDate <= :expiringBefore)
+              and (:qualityStatus is null or il.qualityStatus = :qualityStatus)
+              and (:includeEmpty = true or il.onHandQuantity > 0)
+            """;
+
+    /**
+     * 로트별 재고 1단계: 정렬이 재고 행 컬럼({@code il.*})뿐이면 로트도 조인하지 않는다.
+     * 쓰지 않는 로트 조인만으로 40만 행에서 0.1초가 더 든다.
+     */
+    @Query(value = """
+            select il.inventoryLotId
+            from InventoryLotJpaEntity il
+            where (:skuId is null or il.lotId in (
+                    select l.lotId from LotJpaEntity l where l.skuId = :skuId))
+            """ + LOT_VIEW_ID_FILTER,
+            countQuery = LOT_VIEW_COUNT)
+    Page<Long> findLotViewIdsByInventoryColumns(@Param("skuId") Long skuId,
+                                                @Param("warehouseId") Long warehouseId,
+                                                @Param("sectionId") Long sectionId,
+                                                @Param("lotId") Long lotId,
+                                                @Param("expiringBefore") LocalDate expiringBefore,
+                                                @Param("qualityStatus") QualityStatus qualityStatus,
+                                                @Param("includeEmpty") boolean includeEmpty,
+                                                @Param("scoped") boolean scoped,
+                                                @Param("warehouseIds") Collection<Long> warehouseIds,
+                                                Pageable pageable);
+
+    /** 로트별 재고 1단계: SKU 컬럼({@code s.*}) 정렬은 로트·SKU만 조인한다. 구역은 조인하지 않는다. */
+    @Query(value = """
+            select il.inventoryLotId
+            from InventoryLotJpaEntity il
+            join LotJpaEntity l on l.lotId = il.lotId
+            join ProductSkuJpaEntity s on s.skuId = l.skuId
+            where (:skuId is null or l.skuId = :skuId)
+            """ + LOT_VIEW_ID_FILTER,
+            countQuery = LOT_VIEW_COUNT)
+    Page<Long> findLotViewIdsBySkuColumns(@Param("skuId") Long skuId,
+                                          @Param("warehouseId") Long warehouseId,
+                                          @Param("sectionId") Long sectionId,
+                                          @Param("lotId") Long lotId,
+                                          @Param("expiringBefore") LocalDate expiringBefore,
+                                          @Param("qualityStatus") QualityStatus qualityStatus,
+                                          @Param("includeEmpty") boolean includeEmpty,
+                                          @Param("scoped") boolean scoped,
+                                          @Param("warehouseIds") Collection<Long> warehouseIds,
+                                          Pageable pageable);
+
+    /** 로트별 재고 1단계: 구역 컬럼({@code ws.*}) 정렬은 구역만 조인한다. 로트·SKU는 조인하지 않는다. */
+    @Query(value = """
+            select il.inventoryLotId
+            from InventoryLotJpaEntity il
+            join WarehouseSectionJpaEntity ws on ws.sectionId = il.sectionId
+            where (:skuId is null or il.lotId in (
+                    select l.lotId from LotJpaEntity l where l.skuId = :skuId))
+            """ + LOT_VIEW_ID_FILTER,
+            countQuery = LOT_VIEW_COUNT)
+    Page<Long> findLotViewIdsBySectionColumns(@Param("skuId") Long skuId,
+                                              @Param("warehouseId") Long warehouseId,
+                                              @Param("sectionId") Long sectionId,
+                                              @Param("lotId") Long lotId,
+                                              @Param("expiringBefore") LocalDate expiringBefore,
+                                              @Param("qualityStatus") QualityStatus qualityStatus,
+                                              @Param("includeEmpty") boolean includeEmpty,
+                                              @Param("scoped") boolean scoped,
+                                              @Param("warehouseIds") Collection<Long> warehouseIds,
+                                              Pageable pageable);
+
+    /** 로트별 재고 2단계: 뽑아 둔 ID의 화면용 행만 조인해 읽는다. 순서는 호출한 쪽이 ID 순서대로 맞춘다. */
+    @Query("""
+            select new com.kb.wms.inventory.application.port.in.result.InventoryLotView(
+                il.inventoryLotId, l.lotId, l.lotNumber, s.skuId, s.skuCode, s.name,
+                ws.warehouseId, ws.sectionId, ws.sectionCode, ws.name,
+                il.onHandQuantity, il.allocatedQuantity,
+                case when il.qualityStatus = com.kb.wms.inventory.domain.enums.QualityStatus.AVAILABLE
+                      and l.status = com.kb.wms.inventory.domain.enums.LotStatus.AVAILABLE
+                     then il.onHandQuantity - il.allocatedQuantity else 0L end,
+                il.qualityStatus, l.expiryDate, il.lastCountedAt)
+            from InventoryLotJpaEntity il
+            join LotJpaEntity l on l.lotId = il.lotId
+            join ProductSkuJpaEntity s on s.skuId = l.skuId
+            join WarehouseSectionJpaEntity ws on ws.sectionId = il.sectionId
+            where il.inventoryLotId in :ids
+            """)
+    List<InventoryLotView> findLotViewsByIds(@Param("ids") Collection<Long> ids);
 
     @Query("""
             select new com.kb.wms.inventory.application.port.in.result.InventoryDetail(

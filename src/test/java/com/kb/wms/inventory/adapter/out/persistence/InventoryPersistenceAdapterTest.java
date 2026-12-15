@@ -97,6 +97,7 @@ class InventoryPersistenceAdapterTest {
     @Autowired private WarehouseJpaRepository warehouseJpaRepository;
     @Autowired private WarehouseSectionJpaRepository warehouseSectionJpaRepository;
     @Autowired private EntityManager entityManager;
+    @Autowired private InventorySkuSummaryRecorder summaryRecorder;
 
     private Long skuA;
     private Long skuB;
@@ -135,6 +136,8 @@ class InventoryPersistenceAdapterTest {
         invR1LotQ = inventory(sectionR1, lotQ, QualityStatus.AVAILABLE, 10L, 0L);
 
         entityManager.flush();
+        // SKU×창고 합계는 커밋 직전에 반영되는데 이 테스트는 롤백되므로 직접 반영한다.
+        summaryRecorder.applyPending();
         entityManager.clear();
     }
 
@@ -194,7 +197,7 @@ class InventoryPersistenceAdapterTest {
     @Test
     @DisplayName("로트별 재고는 유통기한 식으로 정렬하면 없는 행이 뒤로 가고(내림차순은 앞), 같으면 재고 ID 순이다")
     void lotViews_sortByExpiryNullsLast() {
-        String expiry = "coalesce(l.expiryDate, {d '9999-12-31'})";
+        String expiry = "il.lotExpirySortDate";
         InventoryLotSearchCondition all = InventoryLotSearchCondition.unscoped(null, null, null, null, null, null, false);
         PageCondition asc = TestPages.firstPage(
                 TestPages.order(expiry, SortDirection.ASC), TestPages.order("il.inventoryLotId", SortDirection.ASC));
@@ -216,6 +219,90 @@ class InventoryPersistenceAdapterTest {
     }
 
     @Test
+    @DisplayName("SKU 집계를 수량 합계로 정렬하면 합계 순이고, 창고·키워드 조건이 목록·합계·건수에 같이 적용된다")
+    void skuSummaries_sortByQuantity() {
+        inventory(sectionR1, lot(skuB, "LOT-SB", null), QualityStatus.AVAILABLE, 200L, 0L);
+        summaryRecorder.applyPending();
+        String total = "sum(x.totalQuantity)";
+        PageCondition desc = TestPages.firstPage(
+                TestPages.order(total, SortDirection.DESC), TestPages.order("s.skuId", SortDirection.ASC));
+        PageCondition asc = TestPages.firstPage(
+                TestPages.order(total, SortDirection.ASC), TestPages.order("s.skuId", SortDirection.ASC));
+
+        var all = inventoryQueryRepository.findSkuSummaries(InventorySearchCondition.unscoped(null, null, null), desc);
+        assertThat(all.items()).extracting(InventorySkuSummary::skuCode, InventorySkuSummary::totalQuantity)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("SKU-B", 200L),
+                        org.assertj.core.groups.Tuple.tuple("SKU-A", 145L));
+        assertThat(all.totalElements()).isEqualTo(2);
+
+        // 창고2에는 SKU-A(30)만 있다
+        var warehouse = inventoryQueryRepository.findSkuSummaries(
+                InventorySearchCondition.unscoped(null, warehouse2, null), asc);
+        assertThat(warehouse.items()).singleElement()
+                .satisfies(a -> assertThat(a.totalQuantity()).isEqualTo(30L));
+        assertThat(warehouse.totalElements()).isEqualTo(1);
+
+        var keyword = inventoryQueryRepository.findSkuSummaries(
+                InventorySearchCondition.unscoped(null, null, "라켓"), desc);
+        assertThat(keyword.items()).extracting(InventorySkuSummary::skuCode).containsExactly("SKU-A");
+        assertThat(keyword.totalElements()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("로트별 재고 페이지 조회: 창고·SKU·유통기한·담당 창고 조건이 목록과 건수에 같이 적용된다")
+    void lotViews_pagedFilters() {
+        PageCondition byId = TestPages.firstPage(TestPages.order("il.inventoryLotId", SortDirection.ASC));
+
+        var byWarehouse = inventoryQueryRepository.findLotViews(
+                InventoryLotSearchCondition.unscoped(null, warehouse1, null, null, null, null, false), byId);
+        assertThat(byWarehouse.items()).extracting(InventoryLotView::inventoryLotId)
+                .containsExactly(invR1LotA, invD1LotA, invR1LotQ);
+        assertThat(byWarehouse.totalElements()).isEqualTo(3);
+
+        var expiring = inventoryQueryRepository.findLotViews(InventoryLotSearchCondition.unscoped(
+                skuA, null, null, null, LocalDate.of(2027, 6, 30), null, false), byId);
+        assertThat(expiring.items()).extracting(InventoryLotView::inventoryLotId)
+                .containsExactly(invR1LotA, invD1LotA);
+        assertThat(expiring.totalElements()).isEqualTo(2);
+
+        var scoped = inventoryQueryRepository.findLotViews(new InventoryLotSearchCondition(
+                null, null, null, null, null, null, false, List.of(warehouse2)), byId);
+        assertThat(scoped.items()).extracting(InventoryLotView::inventoryLotId).containsExactly(invR2LotB);
+        assertThat(scoped.totalElements()).isEqualTo(1);
+
+        assertThat(inventoryQueryRepository.findLotViews(InventoryLotSearchCondition.unscoped(
+                skuB, null, null, null, null, null, false), byId).totalElements()).isZero();
+    }
+
+    @Test
+    @DisplayName("로트별 재고를 구역·재고 행·SKU 컬럼으로 정렬해도 순서와 조건, 건수가 맞다")
+    void lotViews_sortBySectionInventoryAndSkuColumns() {
+        PageCondition bySection = TestPages.firstPage(
+                TestPages.order("ws.sectionCode", SortDirection.ASC), TestPages.order("il.inventoryLotId", SortDirection.ASC));
+        var section = inventoryQueryRepository.findLotViews(
+                InventoryLotSearchCondition.unscoped(null, warehouse1, null, null, null, null, false), bySection);
+        assertThat(section.items()).extracting(InventoryLotView::inventoryLotId)
+                .containsExactly(invD1LotA, invR1LotA, invR1LotQ);
+        assertThat(section.totalElements()).isEqualTo(3);
+
+        PageCondition byOnHand = TestPages.firstPage(
+                TestPages.order("il.onHandQuantity", SortDirection.DESC), TestPages.order("il.inventoryLotId", SortDirection.DESC));
+        var onHand = inventoryQueryRepository.findLotViews(
+                InventoryLotSearchCondition.unscoped(skuA, null, null, null, null, null, false), byOnHand);
+        assertThat(onHand.items()).extracting(InventoryLotView::inventoryLotId)
+                .containsExactly(invR1LotA, invR2LotB, invR1LotQ, invD1LotA);
+        assertThat(inventoryQueryRepository.findLotViews(InventoryLotSearchCondition.unscoped(
+                skuB, null, null, null, null, null, false), byOnHand).totalElements()).isZero();
+
+        PageCondition bySku = TestPages.firstPage(
+                TestPages.order("s.skuCode", SortDirection.ASC), TestPages.order("il.inventoryLotId", SortDirection.ASC));
+        var sku = inventoryQueryRepository.findLotViews(new InventoryLotSearchCondition(
+                null, null, null, null, null, null, false, List.of(warehouse2)), bySku);
+        assertThat(sku.items()).extracting(InventoryLotView::inventoryLotId).containsExactly(invR2LotB);
+        assertThat(sku.totalElements()).isEqualTo(1);
+    }
+
+    @Test
     @DisplayName("로트 목록은 페이지로 자르고 전체 건수를 세며, 유통기한 없는 로트는 뒤로 간다")
     void lots_pagingAndExpirySort() {
         PageCondition byExpiry = TestPages.firstPage(
@@ -230,6 +317,32 @@ class InventoryPersistenceAdapterTest {
         assertThat(second.items()).extracting(LotSummary::lotNumber).containsExactly("LOT-Q");
         assertThat(first.totalElements()).isEqualTo(3);
         assertThat(first.totalPages()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("담당 창고가 하나면 유통기한 정렬을 창고×로트 소속으로 읽고, 한 창고의 여러 구역 재고는 소속 한 행이다")
+    void lots_singleWarehouseExpirySort() {
+        PageCondition byExpiry = TestPages.firstPage(
+                TestPages.order("coalesce(l.expiryDate, {d '9999-12-31'})", SortDirection.ASC),
+                TestPages.order("l.lotId", SortDirection.ASC));
+        List<Long> scope = List.of(warehouse1);
+
+        // 창고1: LOT-A(R1·D1 두 구역, 2027-01-01)와 유통기한 없는 LOT-Q
+        var all = inventoryQueryRepository.findLots(new LotSearchCondition(null, null, null, null, scope), byExpiry);
+        assertThat(all.items()).extracting(LotSummary::lotNumber).containsExactly("LOT-A", "LOT-Q");
+        assertThat(all.totalElements()).isEqualTo(2);
+
+        var keyword = inventoryQueryRepository.findLots(new LotSearchCondition(null, null, null, "lot-q", scope), byExpiry);
+        assertThat(keyword.items()).extracting(LotSummary::lotNumber).containsExactly("LOT-Q");
+        assertThat(keyword.totalElements()).isEqualTo(1);
+
+        var expiring = inventoryQueryRepository.findLots(
+                new LotSearchCondition(null, null, LocalDate.of(2027, 6, 30), null, scope), byExpiry);
+        assertThat(expiring.items()).extracting(LotSummary::lotNumber).containsExactly("LOT-A");
+        assertThat(expiring.totalElements()).isEqualTo(1);
+
+        assertThat(inventoryQueryRepository.findLots(
+                new LotSearchCondition(skuB, null, null, null, scope), byExpiry).totalElements()).isZero();
     }
 
     @Test
