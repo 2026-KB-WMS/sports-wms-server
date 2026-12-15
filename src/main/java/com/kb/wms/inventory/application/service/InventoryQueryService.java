@@ -55,6 +55,10 @@ public class InventoryQueryService implements InventoryQueryUseCase {
     @Override
     public PageResult<InventorySectionSummary> getInventoriesBySection(InventorySectionSearchCondition condition,
                                                                        PageCondition page, AuthenticatedUser actor) {
+        // 구역×SKU 조합은 재고 행 수만큼 많아, 창고나 창고 전체를 묶으면 수십 초가 걸린다(#398). 구역 하나로 좁혀 부른다.
+        if (condition.warehouseId() == null || condition.sectionId() == null) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR, "warehouseId와 sectionId는 필수입니다.");
+        }
         List<Long> scope = scopeOf(actor, condition.warehouseId(), condition.sectionId());
         validateSkuId(condition.skuId());
         validateWarehouseId(condition.warehouseId());
