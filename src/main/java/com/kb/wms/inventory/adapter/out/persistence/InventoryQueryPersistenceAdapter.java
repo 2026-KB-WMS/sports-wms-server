@@ -233,10 +233,37 @@ public class InventoryQueryPersistenceAdapter implements InventoryQueryRepositor
 
     @Override
     public PageResult<LotSummary> findLots(LotSearchCondition condition, PageCondition page) {
-        return PageAdapter.toPageResult(lotJpaRepository.findSummaries(
-                null, condition.skuId(), condition.supplierId(), condition.expiringBefore(),
-                keyword(condition.keyword()), scoped(condition.warehouseIds()), scopeIds(condition.warehouseIds()),
-                PageAdapter.toPageable(page)), page);
+        Pageable pageable = PageAdapter.toPageable(page);
+        Page<Long> idPage = lotIds(condition, pageable);
+        if (idPage.isEmpty()) {
+            return PageAdapter.toPageResult(new PageImpl<>(List.of(), pageable, idPage.getTotalElements()), page);
+        }
+        Map<Long, LotSummary> byId = lotJpaRepository.findSummariesByIds(idPage.getContent()).stream()
+                .collect(Collectors.toMap(LotSummary::lotId, Function.identity()));
+        List<LotSummary> ordered = idPage.getContent().stream().map(byId::get).toList();
+        return PageAdapter.toPageResult(new PageImpl<>(ordered, pageable, idPage.getTotalElements()), page);
+    }
+
+    /**
+     * 로트 목록 1단계: 정렬 기준은 하나(+ 동점 정렬 l.lotId)라, 그 기준이 있는 테이블만 조인해 ID를 뽑는다.
+     * SKU·공급처를 다 조인하고 정렬하면 SKU 코드·공급처명 정렬이 1.2초, 필요한 테이블만 조인하면 0.3초다.
+     */
+    private Page<Long> lotIds(LotSearchCondition condition, Pageable pageable) {
+        Long skuId = condition.skuId();
+        Long supplierId = condition.supplierId();
+        String keyword = keyword(condition.keyword());
+        boolean scoped = scoped(condition.warehouseIds());
+        List<Long> scopeIds = scopeIds(condition.warehouseIds());
+        if (sortsOn(pageable, "s.")) {
+            return lotJpaRepository.findSummaryIdsBySkuColumns(null, skuId, supplierId, condition.expiringBefore(),
+                    keyword, scoped, scopeIds, pageable);
+        }
+        if (sortsOn(pageable, "su.")) {
+            return lotJpaRepository.findSummaryIdsBySupplierColumns(null, skuId, supplierId,
+                    condition.expiringBefore(), keyword, scoped, scopeIds, pageable);
+        }
+        return lotJpaRepository.findSummaryIds(null, skuId, supplierId, condition.expiringBefore(),
+                keyword, scoped, scopeIds, pageable);
     }
 
     @Override

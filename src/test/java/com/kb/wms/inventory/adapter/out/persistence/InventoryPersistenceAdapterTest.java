@@ -320,6 +320,24 @@ class InventoryPersistenceAdapterTest {
     }
 
     @Test
+    @DisplayName("로트 목록을 SKU·공급처 컬럼으로 정렬해도 검색어·담당 창고 조건과 건수가 맞다")
+    void lots_sortBySkuAndSupplierColumns() {
+        PageCondition bySku = TestPages.firstPage(
+                TestPages.order("s.skuCode", SortDirection.ASC), TestPages.order("l.lotId", SortDirection.ASC));
+        var sku = inventoryQueryRepository.findLots(LotSearchCondition.unscoped(null, null, null, "lot-q"), bySku);
+        assertThat(sku.items()).extracting(LotSummary::lotNumber).containsExactly("LOT-Q");
+        assertThat(sku.totalElements()).isEqualTo(1);
+
+        // 공급처가 없는 로트도 left join으로 남는다. 창고2 재고는 LOT-B뿐이다
+        PageCondition bySupplier = TestPages.firstPage(
+                TestPages.order("su.name", SortDirection.ASC), TestPages.order("l.lotId", SortDirection.ASC));
+        var supplier = inventoryQueryRepository.findLots(
+                new LotSearchCondition(null, null, null, null, List.of(warehouse2)), bySupplier);
+        assertThat(supplier.items()).extracting(LotSummary::lotNumber).containsExactly("LOT-B");
+        assertThat(supplier.totalElements()).isEqualTo(1);
+    }
+
+    @Test
     @DisplayName("재고 이력은 페이지로 자르고 전체 건수를 세며, 수량 변화로 정렬한다")
     void transactions_pagingAndSort() {
         inventoryTransactionRepository.save(InventoryTransaction.record(
