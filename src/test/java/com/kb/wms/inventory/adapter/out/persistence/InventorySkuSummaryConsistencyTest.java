@@ -89,6 +89,7 @@ class InventorySkuSummaryConsistencyTest {
                 + "(select inventory_lot_id from inventory_lot where lot_id in (?, ?))", lotA, lotB);
         jdbcTemplate.update("delete from inventory_lot where lot_id in (?, ?)", lotA, lotB);
         jdbcTemplate.update("delete from inventory_sku_summary where sku_id = ?", skuId);
+        jdbcTemplate.update("delete from lot_warehouse where lot_id in (?, ?)", lotA, lotB);
         jdbcTemplate.update("delete from status_history where entity_type = 'LOT' and entity_id in (?, ?)", lotA, lotB);
         jdbcTemplate.update("delete from lot where lot_id in (?, ?)", lotA, lotB);
         jdbcTemplate.update("delete from warehouse_section where section_id in (?, ?, ?)", sectionR1, sectionD1, sectionR2);

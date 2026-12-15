@@ -108,7 +108,7 @@
 ## GET /lots — 로트 마스터 목록 (P2)
 
 - Query: `skuId`, `supplierId`, `expiringBefore`(YYYY-MM-DD, 당일 포함), `keyword`(로트 번호), `page`, `size`, `sort`. 응답은 `data.items`와 `data.pageInfo`([ADR-032](../adr/032-pagination-and-sorting.md), 공통 규칙은 [conventions.md](conventions.md)).
-- 정렬: 기본은 `expiryDate` 오름차순(유통기한 없는 로트는 뒤, 같으면 `lotId` 오름차순). `sort` 가능 필드: `expiryDate`, `lotNumber`, `skuCode`, `supplierName`, `status`, `createdAt`, `unitCost`. `expiryDate`는 유통기한 없는 로트를 먼 미래로 보고 정렬한다.
+- 정렬: 기본은 `expiryDate` 오름차순(유통기한 없는 로트는 뒤, 같으면 `lotId` 오름차순). `sort` 가능 필드: `expiryDate`, `lotNumber`, `status`, `createdAt`, `unitCost`. `expiryDate`는 유통기한 없는 로트를 먼 미래로 보고 정렬한다. SKU 코드·공급처명 정렬은 제공하지 않는다(창고 관리자 범위에서 1초가 넘어서, #398). SKU·공급처는 `skuId`·`supplierId` 필터로 좁힌다.
 - 응답 항목: `lotId, lotNumber, skuId, skuCode, skuName, supplierId, supplierName, manufacturedDate, expiryDate, status, unitCost` (수량 미포함)
 - 범위: HQ_ADMIN 전체. WAREHOUSE_MANAGER는 담당 창고에 재고(InventoryLot) 또는 입고 완료 이력이 있는 로트만.
 - 에러: 400(`page`·`size` 범위, 허용되지 않은 `sort` 포함), 403(점주), 404(필터 대상 없음). 생성·수정 API 없음.

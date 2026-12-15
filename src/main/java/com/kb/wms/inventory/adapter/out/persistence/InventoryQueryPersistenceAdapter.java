@@ -130,6 +130,21 @@ public class InventoryQueryPersistenceAdapter implements InventoryQueryRepositor
                 condition.expiringBefore(), condition.qualityStatus(), includeEmpty, scoped, scopeIds, pageable);
     }
 
+    /** 로트 목록의 유통기한 정렬식. LotController의 정렬 규칙과 같아야 창고×로트 소속 경로를 탄다. */
+    private static final String LOT_EXPIRY_SORT = "coalesce(l.expiryDate, {d '9999-12-31'})";
+
+    private static boolean sortsByLotExpiry(Pageable pageable) {
+        return pageable.getSort().stream().allMatch(o -> o.getProperty().equals(LOT_EXPIRY_SORT)
+                || o.getProperty().equals("l.lotId"));
+    }
+
+    /** 유통기한 정렬을 창고×로트 소속의 정렬용 유통기한과 로트 ID로 바꾼다. 둘 다 lot의 값과 같다. */
+    private static Pageable onWarehouseLot(Pageable pageable) {
+        return PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), Sort.by(pageable.getSort().stream()
+                .map(o -> o.withProperty(o.getProperty().equals(LOT_EXPIRY_SORT) ? "lw.lotExpirySortDate" : "lw.lotId"))
+                .toList()));
+    }
+
     private static boolean sortsOn(Pageable pageable, String alias) {
         return pageable.getSort().stream().anyMatch(o -> o.getProperty().startsWith(alias));
     }
@@ -245,8 +260,8 @@ public class InventoryQueryPersistenceAdapter implements InventoryQueryRepositor
     }
 
     /**
-     * 로트 목록 1단계: 정렬 기준은 하나(+ 동점 정렬 l.lotId)라, 그 기준이 있는 테이블만 조인해 ID를 뽑는다.
-     * SKU·공급처를 다 조인하고 정렬하면 SKU 코드·공급처명 정렬이 1.2초, 필요한 테이블만 조인하면 0.3초다.
+     * 로트 목록 1단계: 정렬은 로트 컬럼뿐이라 로트만 읽어 ID를 뽑는다. SKU 코드·공급처명 정렬은 소속 로트 전부를
+     * 조인한 뒤 정렬해야 해서(창고 관리자 1~1.4초) 제공하지 않는다(#398).
      */
     private Page<Long> lotIds(LotSearchCondition condition, Pageable pageable) {
         Long skuId = condition.skuId();
@@ -254,13 +269,9 @@ public class InventoryQueryPersistenceAdapter implements InventoryQueryRepositor
         String keyword = keyword(condition.keyword());
         boolean scoped = scoped(condition.warehouseIds());
         List<Long> scopeIds = scopeIds(condition.warehouseIds());
-        if (sortsOn(pageable, "s.")) {
-            return lotJpaRepository.findSummaryIdsBySkuColumns(null, skuId, supplierId, condition.expiringBefore(),
-                    keyword, scoped, scopeIds, pageable);
-        }
-        if (sortsOn(pageable, "su.")) {
-            return lotJpaRepository.findSummaryIdsBySupplierColumns(null, skuId, supplierId,
-                    condition.expiringBefore(), keyword, scoped, scopeIds, pageable);
+        if (scoped && scopeIds.size() == 1 && sortsByLotExpiry(pageable)) {
+            return lotJpaRepository.findWarehouseLotIds(scopeIds.get(0), skuId, supplierId,
+                    condition.expiringBefore(), keyword, onWarehouseLot(pageable));
         }
         return lotJpaRepository.findSummaryIds(null, skuId, supplierId, condition.expiringBefore(),
                 keyword, scoped, scopeIds, pageable);

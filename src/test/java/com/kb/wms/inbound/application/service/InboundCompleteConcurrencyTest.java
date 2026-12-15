@@ -174,6 +174,7 @@ class InboundCompleteConcurrencyTest {
         warehouseSectionJpaRepository.deleteById(defectSectionId);
         warehouseJpaRepository.deleteById(warehouseId);
         jdbcTemplate.update("delete from inventory_sku_summary where sku_id = ?", skuId);
+        jdbcTemplate.update("delete from lot_warehouse where lot_id = ?", lotId);
         productSkuJpaRepository.deleteById(skuId);
     }
 

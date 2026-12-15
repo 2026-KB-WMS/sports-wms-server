@@ -320,21 +320,29 @@ class InventoryPersistenceAdapterTest {
     }
 
     @Test
-    @DisplayName("로트 목록을 SKU·공급처 컬럼으로 정렬해도 검색어·담당 창고 조건과 건수가 맞다")
-    void lots_sortBySkuAndSupplierColumns() {
-        PageCondition bySku = TestPages.firstPage(
-                TestPages.order("s.skuCode", SortDirection.ASC), TestPages.order("l.lotId", SortDirection.ASC));
-        var sku = inventoryQueryRepository.findLots(LotSearchCondition.unscoped(null, null, null, "lot-q"), bySku);
-        assertThat(sku.items()).extracting(LotSummary::lotNumber).containsExactly("LOT-Q");
-        assertThat(sku.totalElements()).isEqualTo(1);
+    @DisplayName("담당 창고가 하나면 유통기한 정렬을 창고×로트 소속으로 읽고, 한 창고의 여러 구역 재고는 소속 한 행이다")
+    void lots_singleWarehouseExpirySort() {
+        PageCondition byExpiry = TestPages.firstPage(
+                TestPages.order("coalesce(l.expiryDate, {d '9999-12-31'})", SortDirection.ASC),
+                TestPages.order("l.lotId", SortDirection.ASC));
+        List<Long> scope = List.of(warehouse1);
 
-        // 공급처가 없는 로트도 left join으로 남는다. 창고2 재고는 LOT-B뿐이다
-        PageCondition bySupplier = TestPages.firstPage(
-                TestPages.order("su.name", SortDirection.ASC), TestPages.order("l.lotId", SortDirection.ASC));
-        var supplier = inventoryQueryRepository.findLots(
-                new LotSearchCondition(null, null, null, null, List.of(warehouse2)), bySupplier);
-        assertThat(supplier.items()).extracting(LotSummary::lotNumber).containsExactly("LOT-B");
-        assertThat(supplier.totalElements()).isEqualTo(1);
+        // 창고1: LOT-A(R1·D1 두 구역, 2027-01-01)와 유통기한 없는 LOT-Q
+        var all = inventoryQueryRepository.findLots(new LotSearchCondition(null, null, null, null, scope), byExpiry);
+        assertThat(all.items()).extracting(LotSummary::lotNumber).containsExactly("LOT-A", "LOT-Q");
+        assertThat(all.totalElements()).isEqualTo(2);
+
+        var keyword = inventoryQueryRepository.findLots(new LotSearchCondition(null, null, null, "lot-q", scope), byExpiry);
+        assertThat(keyword.items()).extracting(LotSummary::lotNumber).containsExactly("LOT-Q");
+        assertThat(keyword.totalElements()).isEqualTo(1);
+
+        var expiring = inventoryQueryRepository.findLots(
+                new LotSearchCondition(null, null, LocalDate.of(2027, 6, 30), null, scope), byExpiry);
+        assertThat(expiring.items()).extracting(LotSummary::lotNumber).containsExactly("LOT-A");
+        assertThat(expiring.totalElements()).isEqualTo(1);
+
+        assertThat(inventoryQueryRepository.findLots(
+                new LotSearchCondition(skuB, null, null, null, scope), byExpiry).totalElements()).isZero();
     }
 
     @Test

@@ -49,3 +49,4 @@
 | [035](035-lock-conflict-error-code.md) | 잠금 실패 응답은 409를 유지하고 errorCode만 LOCK_CONFLICT로 분리한다 | Accepted | 2026-12-06 |
 | [036](036-inventory-sku-summary.md) | 전체 재고 목록은 SKU×창고 합계 테이블을 같은 트랜잭션에서 갱신해 읽는다 | Accepted | 2026-12-15 |
 | [037](037-inventory-lot-expiry-sort-date.md) | 로트별 재고의 유통기한 정렬은 재고 행에 복사한 정렬용 값으로 한다 | Accepted | 2026-12-15 |
+| [038](038-lot-warehouse-membership.md) | 창고 관리자의 로트 목록 범위는 창고×로트 소속 테이블로 확인한다 | Accepted | 2026-12-15 |
