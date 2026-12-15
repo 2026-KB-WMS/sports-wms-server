@@ -97,6 +97,10 @@ public class InventoryQueryService implements InventoryQueryUseCase {
     @Override
     public PageResult<LowStockItem> getLowStock(LowStockSearchCondition condition, PageCondition page,
                                                 AuthenticatedUser actor) {
+        // 안전 재고는 SKU마다 하나라, 여러 창고를 합산하면 한 창고의 부족이 다른 창고 재고에 가려진다
+        if (condition.warehouseId() == null) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR, "warehouseId는 필수입니다.");
+        }
         List<Long> scope = actor.warehouseScope(condition.warehouseId());
         validateWarehouseId(condition.warehouseId());
         return inventoryQueryRepository.findLowStock(
