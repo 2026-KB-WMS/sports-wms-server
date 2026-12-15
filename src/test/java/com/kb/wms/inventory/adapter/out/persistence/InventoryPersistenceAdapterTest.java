@@ -216,6 +216,32 @@ class InventoryPersistenceAdapterTest {
     }
 
     @Test
+    @DisplayName("로트별 재고 페이지 조회: 창고·SKU·유통기한·담당 창고 조건이 목록과 건수에 같이 적용된다")
+    void lotViews_pagedFilters() {
+        PageCondition byId = TestPages.firstPage(TestPages.order("il.inventoryLotId", SortDirection.ASC));
+
+        var byWarehouse = inventoryQueryRepository.findLotViews(
+                InventoryLotSearchCondition.unscoped(null, warehouse1, null, null, null, null, false), byId);
+        assertThat(byWarehouse.items()).extracting(InventoryLotView::inventoryLotId)
+                .containsExactly(invR1LotA, invD1LotA, invR1LotQ);
+        assertThat(byWarehouse.totalElements()).isEqualTo(3);
+
+        var expiring = inventoryQueryRepository.findLotViews(InventoryLotSearchCondition.unscoped(
+                skuA, null, null, null, LocalDate.of(2027, 6, 30), null, false), byId);
+        assertThat(expiring.items()).extracting(InventoryLotView::inventoryLotId)
+                .containsExactly(invR1LotA, invD1LotA);
+        assertThat(expiring.totalElements()).isEqualTo(2);
+
+        var scoped = inventoryQueryRepository.findLotViews(new InventoryLotSearchCondition(
+                null, null, null, null, null, null, false, List.of(warehouse2)), byId);
+        assertThat(scoped.items()).extracting(InventoryLotView::inventoryLotId).containsExactly(invR2LotB);
+        assertThat(scoped.totalElements()).isEqualTo(1);
+
+        assertThat(inventoryQueryRepository.findLotViews(InventoryLotSearchCondition.unscoped(
+                skuB, null, null, null, null, null, false), byId).totalElements()).isZero();
+    }
+
+    @Test
     @DisplayName("로트 목록은 페이지로 자르고 전체 건수를 세며, 유통기한 없는 로트는 뒤로 간다")
     void lots_pagingAndExpirySort() {
         PageCondition byExpiry = TestPages.firstPage(

@@ -83,7 +83,32 @@ public class InventoryQueryPersistenceAdapter implements InventoryQueryRepositor
 
     @Override
     public PageResult<InventoryLotView> findLotViews(InventoryLotSearchCondition condition, PageCondition page) {
-        return PageAdapter.toPageResult(lotViewPage(condition, PageAdapter.toPageable(page)), page);
+        Pageable pageable = PageAdapter.toPageable(page);
+        if (sortsOnLotColumnsOnly(pageable)) {
+            return PageAdapter.toPageResult(lotViewPageByIds(condition, pageable), page);
+        }
+        return PageAdapter.toPageResult(lotViewPage(condition, pageable), page);
+    }
+
+    /** SKU·구역 컬럼({@code s.*}, {@code ws.*}) 정렬이 없으면 재고·로트만으로 ID를 먼저 뽑을 수 있다. */
+    private static boolean sortsOnLotColumnsOnly(Pageable pageable) {
+        return pageable.getSort().stream()
+                .noneMatch(o -> o.getProperty().startsWith("s.") || o.getProperty().startsWith("ws."));
+    }
+
+    private Page<InventoryLotView> lotViewPageByIds(InventoryLotSearchCondition condition, Pageable pageable) {
+        Page<Long> idPage = inventoryLotJpaRepository.findLotViewIds(
+                condition.skuId(), condition.warehouseId(), condition.sectionId(), condition.lotId(),
+                condition.expiringBefore(), condition.qualityStatus(),
+                Boolean.TRUE.equals(condition.includeEmpty()),
+                scoped(condition.warehouseIds()), scopeIds(condition.warehouseIds()), pageable);
+        if (idPage.isEmpty()) {
+            return new PageImpl<>(List.of(), pageable, idPage.getTotalElements());
+        }
+        Map<Long, InventoryLotView> byId = inventoryLotJpaRepository.findLotViewsByIds(idPage.getContent()).stream()
+                .collect(Collectors.toMap(InventoryLotView::inventoryLotId, Function.identity()));
+        List<InventoryLotView> ordered = idPage.getContent().stream().map(byId::get).toList();
+        return new PageImpl<>(ordered, pageable, idPage.getTotalElements());
     }
 
     @Override
