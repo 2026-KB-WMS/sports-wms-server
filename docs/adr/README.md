@@ -43,7 +43,7 @@
 | [029](029-purchase-order-line-supplier.md) | 창고 발주의 공급처는 발주 라인 단위로 배정하고, SKU-공급처는 다대다로 매핑한다 | Accepted | 2026-10-15 |
 | [030](030-supplier-order-split.md) | 창고 발주 요청과 공급처 발주서를 분리한다 | Accepted | 2026-10-15 |
 | [031](031-flyway-baseline-squash.md) | Flyway 마이그레이션을 단일 baseline으로 통합하고, 이후 변경은 V2부터 쌓는다 | Accepted | 2026-10-15 |
-| [032](032-pagination-and-sorting.md) | 목록 API 페이지네이션·정렬 규칙 — 필요한 목록에만 적용하고, 정렬 필드는 API별 화이트리스트로 제한한다 | Accepted (2026-12-14 개정: 시간 기록 목록 기간 필수, 2026-12-15: 재고 부족·구역별 재고 창고 필수) | 2026-10-16 |
+| [032](032-pagination-and-sorting.md) | 목록 API 페이지네이션·정렬 규칙 — 필요한 목록에만 적용하고, 정렬 필드는 API별 화이트리스트로 제한한다 | Accepted (2026-12-14 개정: 시간 기록 목록 기간 필수, 2026-12-15: 재고 부족·구역별 재고 창고 필수, 재고 이력 상한 30일) | 2026-10-16 |
 | [033](033-dashboard-readonly-aggregation.md) | 대시보드는 엔티티 없는 읽기 전용 도메인으로 두고, 집계는 조회 전용 쿼리 조인으로 처리한다 | Accepted | 2026-10-24 |
 | [034](034-document-no-sequence.md) | 업무 번호는 종류별 번호표 행을 잠그고 올려 발급한다 | Accepted | 2026-12-06 |
 | [035](035-lock-conflict-error-code.md) | 잠금 실패 응답은 409를 유지하고 errorCode만 LOCK_CONFLICT로 분리한다 | Accepted | 2026-12-06 |

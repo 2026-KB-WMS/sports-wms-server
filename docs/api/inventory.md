@@ -87,7 +87,7 @@
 ## GET /inventory/transactions — 전체 재고 이력 (P2)
 
 - Query: `warehouseId`, `sectionId`, `skuId`, `lotId`, `transactionType`, `referenceType`, `referenceId`(referenceType과 함께), `createdFrom`, `createdTo`(ISO-8601, 양 끝 포함: `>= createdFrom`, `<= createdTo`), `page`, `size`, `sort`. 응답은 `data.items`와 `data.pageInfo`([ADR-032](../adr/032-pagination-and-sorting.md), 공통 규칙은 [conventions.md](conventions.md)).
-- **기간 필수**: `createdFrom`와 `createdTo`를 모두 보내야 하고 범위는 최대 7일이다(`createdTo` > `createdFrom` + 7일이면 400 `VALIDATION_ERROR`). 면제: `skuId`, `lotId` 또는 `referenceId`를 지정한 경우. 총 건수 계산을 인덱스 범위 스캔으로 끝내기 위한 규칙이다([ADR-032](../adr/032-pagination-and-sorting.md)).
+- **기간 필수**: `createdFrom`와 `createdTo`를 모두 보내야 하고 범위는 최대 30일이다(`createdTo` > `createdFrom` + 30일이면 400 `VALIDATION_ERROR`, 2026-12-15 #399에서 7일 → 30일). 30일 조회는 총 건수 계산이 약 2초 걸린다. 면제: `skuId`, `lotId` 또는 `referenceId`를 지정한 경우. 총 건수 계산을 인덱스 범위 스캔으로 끝내기 위한 규칙이다([ADR-032](../adr/032-pagination-and-sorting.md)).
 - 정렬: 기본은 `createdAt` 내림차순(같으면 `transactionId` 내림차순). `sort` 가능 필드: `createdAt`, `transactionType`, `quantityDelta`, `skuCode`, `sectionCode`, `lotNumber`, `referenceType`.
 - 응답 항목: `transactionId, inventoryLotId, warehouseId, sectionId, sectionCode, skuId, skuCode, lotId, lotNumber, transactionType, quantityDelta, beforeQuantity, afterQuantity, referenceType, referenceId, reason, createdBy, createdByName, createdAt`
 - 에러: 400(일시 형식, from>to, referenceId만 지정), 404(필터 대상 없음)
