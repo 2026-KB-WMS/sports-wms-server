@@ -197,7 +197,7 @@ class InventoryPersistenceAdapterTest {
     @Test
     @DisplayName("로트별 재고는 유통기한 식으로 정렬하면 없는 행이 뒤로 가고(내림차순은 앞), 같으면 재고 ID 순이다")
     void lotViews_sortByExpiryNullsLast() {
-        String expiry = "coalesce(l.expiryDate, {d '9999-12-31'})";
+        String expiry = "il.lotExpirySortDate";
         InventoryLotSearchCondition all = InventoryLotSearchCondition.unscoped(null, null, null, null, null, null, false);
         PageCondition asc = TestPages.firstPage(
                 TestPages.order(expiry, SortDirection.ASC), TestPages.order("il.inventoryLotId", SortDirection.ASC));

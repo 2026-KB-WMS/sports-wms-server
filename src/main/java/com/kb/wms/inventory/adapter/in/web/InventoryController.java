@@ -91,9 +91,9 @@ public class InventoryController {
             .tieBreaker("ws.sectionId", "s.skuId")
             .build();
 
-    /** 로트별 정렬 규칙. 기본은 유통기한 임박순(없으면 뒤로). */
+    /** 로트별 정렬 규칙. 기본은 유통기한 임박순(없으면 뒤로). 유통기한은 재고 행의 정렬용 복사본(ADR-037)으로 정렬한다. */
     static final SortSpec LOT_VIEW_SORT = SortSpec.builder()
-            .field("expiryDate", "coalesce(l.expiryDate, {d '9999-12-31'})")
+            .field("expiryDate", "il.lotExpirySortDate")
             .field("lotNumber", "l.lotNumber")
             .field("skuCode", "s.skuCode")
             .field("sectionCode", "ws.sectionCode")

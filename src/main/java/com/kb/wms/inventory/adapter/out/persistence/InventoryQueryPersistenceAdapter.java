@@ -50,8 +50,8 @@ public class InventoryQueryPersistenceAdapter implements InventoryQueryRepositor
     private final InventoryTransactionJpaRepository inventoryTransactionJpaRepository;
     private final LotJpaRepository lotJpaRepository;
 
-    /** 유통기한이 없는 행을 뒤로 보내는 정렬 식(없으면 먼 미래로 본다). 오름차순이면 임박순, 내림차순이면 먼 순. */
-    private static final String EXPIRY_NULLS_LAST = "coalesce(l.expiryDate, {d '9999-12-31'})";
+    /** 재고 행의 정렬용 로트 유통기한(ADR-037). 없으면 9999-12-31이라 오름차순이면 임박순에 없는 행이 뒤로 간다. */
+    private static final String EXPIRY_NULLS_LAST = "il.lotExpirySortDate";
 
     @Override
     public PageResult<InventorySkuSummary> findSkuSummaries(InventorySearchCondition condition, PageCondition page) {

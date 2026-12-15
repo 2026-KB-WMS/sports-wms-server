@@ -1,5 +1,6 @@
 package com.kb.wms.inventory.adapter.out.persistence.entity;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 import com.kb.wms.common.persistence.BaseTimeEntity;
@@ -51,9 +52,19 @@ public class InventoryLotJpaEntity extends BaseTimeEntity {
     @Column(name = "last_counted_at")
     private LocalDateTime lastCountedAt;
 
+    /**
+     * 로트 유통기한을 복사한 정렬용 값(ADR-037). 유통기한이 없으면 {@link #NO_EXPIRY}로 둬 오름차순에서 맨 뒤에 온다.
+     * 로트 유통기한은 바뀌지 않으므로 행을 만들 때 한 번만 쓰고 갱신하지 않는다. 화면의 유통기한은 로트에서 읽는다.
+     */
+    @Column(name = "lot_expiry_sort_date", nullable = false, updatable = false)
+    private LocalDate lotExpirySortDate;
+
+    public static final LocalDate NO_EXPIRY = LocalDate.of(9999, 12, 31);
+
     @Builder
     private InventoryLotJpaEntity(Long inventoryLotId, Long sectionId, Long lotId, Long onHandQuantity,
-                                  Long allocatedQuantity, QualityStatus qualityStatus, LocalDateTime lastCountedAt) {
+                                  Long allocatedQuantity, QualityStatus qualityStatus, LocalDateTime lastCountedAt,
+                                  LocalDate lotExpirySortDate) {
         this.inventoryLotId = inventoryLotId;
         this.sectionId = sectionId;
         this.lotId = lotId;
@@ -61,9 +72,11 @@ public class InventoryLotJpaEntity extends BaseTimeEntity {
         this.allocatedQuantity = allocatedQuantity;
         this.qualityStatus = qualityStatus;
         this.lastCountedAt = lastCountedAt;
+        this.lotExpirySortDate = lotExpirySortDate == null ? NO_EXPIRY : lotExpirySortDate;
     }
 
-    public static InventoryLotJpaEntity fromDomain(InventoryLot inventoryLot) {
+    /** 유통기한이 없으면(null) 정렬 맨 뒤 값으로 저장한다. */
+    public static InventoryLotJpaEntity fromDomain(InventoryLot inventoryLot, LocalDate lotExpiryDate) {
         return InventoryLotJpaEntity.builder()
                 .inventoryLotId(inventoryLot.getInventoryLotId())
                 .sectionId(inventoryLot.getSectionId())
@@ -72,6 +85,7 @@ public class InventoryLotJpaEntity extends BaseTimeEntity {
                 .allocatedQuantity(inventoryLot.getAllocatedQuantity())
                 .qualityStatus(inventoryLot.getQualityStatus())
                 .lastCountedAt(inventoryLot.getLastCountedAt())
+                .lotExpirySortDate(lotExpiryDate)
                 .build();
     }
 

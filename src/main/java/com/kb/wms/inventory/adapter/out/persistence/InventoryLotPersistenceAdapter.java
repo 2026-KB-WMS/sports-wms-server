@@ -28,6 +28,7 @@ public class InventoryLotPersistenceAdapter implements InventoryLotRepository {
      * 저장 전후 수량 차이를 SKU×창고 합계에 더한다(ADR-036).
      * 이전 값과 로트 상태는 영속성 컨텍스트의 엔티티에서 읽는다. 서비스가 로트와 재고 행을 잠금 조회로 읽어 두므로
      * 최신 커밋 값이다(ADR-006: 재고 행을 바꾸는 경로는 로트를 먼저 잠근다).
+     * 새 행에는 정렬용 로트 유통기한을 함께 저장한다(ADR-037).
      */
     @Override
     public InventoryLot save(InventoryLot inventoryLot) {
@@ -35,10 +36,11 @@ public class InventoryLotPersistenceAdapter implements InventoryLotRepository {
         InventoryLotJpaEntity current = id == null ? null : inventoryLotJpaRepository.findById(id).orElse(null);
         long beforeOnHand = current == null ? 0 : current.getOnHandQuantity();
         long beforeAllocated = current == null ? 0 : current.getAllocatedQuantity();
+        LotJpaEntity lot = lotJpaRepository.findById(inventoryLot.getLotId()).orElseThrow();
 
-        InventoryLot saved = inventoryLotJpaRepository.save(InventoryLotJpaEntity.fromDomain(inventoryLot)).toDomain();
+        InventoryLot saved = inventoryLotJpaRepository
+                .save(InventoryLotJpaEntity.fromDomain(inventoryLot, lot.getExpiryDate())).toDomain();
 
-        LotJpaEntity lot = lotJpaRepository.findById(saved.getLotId()).orElseThrow();
         boolean lotAvailable = lot.getStatus() == LotStatus.AVAILABLE;
         InventorySkuSummaryRecorder.Delta delta = InventorySkuSummaryRecorder
                 .contribution(saved.getOnHandQuantity(), saved.getAllocatedQuantity(), saved.getQualityStatus(),

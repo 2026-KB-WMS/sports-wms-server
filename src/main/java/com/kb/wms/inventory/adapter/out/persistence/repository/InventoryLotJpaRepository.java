@@ -207,15 +207,14 @@ public interface InventoryLotJpaRepository extends JpaRepository<InventoryLotJpa
                     select ws.sectionId from WarehouseSectionJpaEntity ws where ws.warehouseId in :warehouseIds))
               and (:sectionId is null or il.sectionId = :sectionId)
               and (:lotId is null or il.lotId = :lotId)
-              and (:expiringBefore is null or il.lotId in (
-                    select l.lotId from LotJpaEntity l where l.expiryDate <= :expiringBefore))
+              and (:expiringBefore is null or il.lotExpirySortDate <= :expiringBefore)
               and (:qualityStatus is null or il.qualityStatus = :qualityStatus)
               and (:includeEmpty = true or il.onHandQuantity > 0)
             """;
 
     /**
      * 로트별 재고 1단계: 정렬이 재고·로트 컬럼뿐일 때 재고 ID만 정렬순으로 뽑는다.
-     * 화면용 네 테이블 조인을 40만 행 전부에 하지 않고 정렬에 필요한 로트만 붙여 1.1초에서 0.6초가 됐다.
+     * 기본 정렬(유통기한 임박순)은 재고 행의 정렬용 유통기한 인덱스를 앞에서부터 읽고 멈춘다(ADR-037).
      */
     @Query(value = """
             select il.inventoryLotId
@@ -228,7 +227,7 @@ public interface InventoryLotJpaRepository extends JpaRepository<InventoryLotJpa
                     select ws.sectionId from WarehouseSectionJpaEntity ws where ws.warehouseId in :warehouseIds))
               and (:sectionId is null or il.sectionId = :sectionId)
               and (:lotId is null or il.lotId = :lotId)
-              and (:expiringBefore is null or l.expiryDate <= :expiringBefore)
+              and (:expiringBefore is null or il.lotExpirySortDate <= :expiringBefore)
               and (:qualityStatus is null or il.qualityStatus = :qualityStatus)
               and (:includeEmpty = true or il.onHandQuantity > 0)
             """,
