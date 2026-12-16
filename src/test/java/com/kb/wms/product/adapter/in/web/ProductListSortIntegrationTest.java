@@ -15,6 +15,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.kb.wms.common.paging.PageCondition;
 import com.kb.wms.common.paging.SortSpec;
+import com.kb.wms.product.domain.entity.ProductSku;
+import com.kb.wms.common.paging.TestPages;
 import com.kb.wms.common.security.AuthenticatedUser;
 import com.kb.wms.common.security.UserRole;
 import com.kb.wms.product.application.port.in.ProductSkuUseCase;
@@ -47,10 +49,10 @@ class ProductListSortIntegrationTest {
     }
 
     @Test
-    @DisplayName("SKU 목록은 허용된 모든 정렬 필드로 조회된다")
+    @DisplayName("SKU 목록은 허용된 모든 정렬 필드로 커서 조회된다")
     void skus_allSortFields() {
-        forEachSort(ProductSkuController.LIST_SORT, page -> productSkuUseCase.getSkus(
-                new ProductSkuSearchCondition(null, null, null, null, null), page, HQ));
+        TestPages.assertCursorWalk(ProductSkuController.LIST_SORT, 0, cursor -> productSkuUseCase.getSkus(
+                new ProductSkuSearchCondition(null, null, null, null, null), cursor, HQ), ProductSku::getSkuId);
     }
 
     private static void forEachSort(SortSpec spec, Consumer<PageCondition> query) {

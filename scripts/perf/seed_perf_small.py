@@ -55,6 +55,13 @@ class PagedApi(base.Api):
     def get(self, path, token=None):
         first = path if 'size=' in path else '%s%ssize=%d' % (path, '&' if '?' in path else '?', self.PAGE_SIZE)
         data = super().get(first, token)
+        if isinstance(data, dict) and data.get('cursorInfo'):
+            # 커서 목록(ADR-032 개정): 다음 커서가 없을 때까지 이어 읽는다
+            page = data
+            while page['cursorInfo'].get('nextCursor'):
+                page = super().get('%s&cursor=%s' % (first, page['cursorInfo']['nextCursor']), token)
+                data['items'] += page['items']
+            return data
         if not (isinstance(data, dict) and data.get('pageInfo')):
             return data
         for page in range(2, data['pageInfo']['totalPages'] + 1):
@@ -71,7 +78,11 @@ class PagedApi(base.Api):
             path += '%s%s=%s&%s=%s' % (sep, period[0], (now - timedelta(days=29)).isoformat(timespec='seconds'),
                                         period[1], (now + timedelta(days=1)).isoformat(timespec='seconds'))
             sep = '&'
-        return super().get('%s%ssize=1' % (path, sep), token)['pageInfo']['totalElements']
+        data = super().get('%s%ssize=1' % (path, sep), token)
+        if 'pageInfo' in data:
+            return data['pageInfo']['totalElements']
+        # 커서 목록은 전체 건수를 주지 않으므로 끝까지 넘기며 센다
+        return len(self.get('%s%ssize=100' % (path, sep), token)['items'])
 
 
 # --------------------------------------------------------------------------------------

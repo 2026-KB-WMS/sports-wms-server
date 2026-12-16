@@ -34,8 +34,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.kb.wms.common.paging.SortOrder;
 import com.kb.wms.common.paging.SortDirection;
-import com.kb.wms.common.paging.PageResult;
-import com.kb.wms.common.paging.PageCondition;
+import com.kb.wms.common.paging.CursorResult;
+import com.kb.wms.common.paging.CursorCondition;
 import com.kb.wms.common.paging.TestPages;
 import com.kb.wms.common.exception.BusinessException;
 import com.kb.wms.product.application.port.in.BrandQueryUseCase;
@@ -217,7 +217,7 @@ class ProductSkuControllerTest {
     void getSkus_success() throws Exception {
         ProductSku sku = mockSku();
         when(productSkuUseCase.getSkus(eq(new ProductSkuSearchCondition(1L, 2L, 3L, "SKU", true)), any(), any()))
-                .thenReturn(TestPages.resultOf(List.of(sku)));
+                .thenReturn(TestPages.cursorResultOf(List.of(sku)));
         when(productUseCase.getProductNames(any())).thenReturn(java.util.Map.of(sku.getProductId(), "라켓 A"));
         when(productSkuUseCase.getSkuOptions(sku.getSkuId())).thenReturn(List.of());
 
@@ -256,7 +256,7 @@ class ProductSkuControllerTest {
     void sku_purchaseDataHiddenFromStoreOwner() throws Exception {
         ProductSku sku = mockSku();
         Product product = Product.register(1L, 2L, "P-0001", "라켓 A", null);
-        when(productSkuUseCase.getSkus(any(ProductSkuSearchCondition.class), any(), any())).thenReturn(TestPages.resultOf(List.of(sku)));
+        when(productSkuUseCase.getSkus(any(ProductSkuSearchCondition.class), any(), any())).thenReturn(TestPages.cursorResultOf(List.of(sku)));
         when(productSkuUseCase.getSku(eq(1L), any())).thenReturn(sku);
         when(productUseCase.getProduct(sku.getProductId())).thenReturn(product);
         when(brandQueryUseCase.getBrand(1L)).thenReturn(Brand.register("브랜드 A", null));
@@ -329,49 +329,50 @@ class ProductSkuControllerTest {
     }
 
     @Test
-    @DisplayName("SKU 목록은 page·size·sort를 페이지 조건으로 넘기고 pageInfo를 담아 반환한다")
+    @DisplayName("SKU 목록은 size·sort·cursor를 커서 조건으로 넘기고 cursorInfo를 담아 반환한다")
     void skus_paging() throws Exception {
+        CursorCondition base = CursorCondition.of(5, "skuName,asc", null, ProductSkuController.LIST_SORT);
+        String cursor = CursorResult.of(List.of("x"), List.of(List.<Object>of("SKU 이름", 9L)), true, base).nextCursor();
         when(productSkuUseCase.getSkus(any(ProductSkuSearchCondition.class), any(), any()))
-                .thenReturn(new PageResult<>(List.of(), 2, 5, 11, "skuName,asc"));
+                .thenReturn(new CursorResult<>(List.of(), 5, "skuName,asc", "next-c", "prev-c"));
 
-        mockMvc.perform(get("/api/v1/products/skus").param("page", "2").param("size", "5").param("sort", "skuName,asc"))
+        mockMvc.perform(get("/api/v1/products/skus").param("size", "5").param("sort", "skuName,asc").param("cursor", cursor))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items").isEmpty())
-                .andExpect(jsonPath("$.data.pageInfo.page").value(2))
-                .andExpect(jsonPath("$.data.pageInfo.size").value(5))
-                .andExpect(jsonPath("$.data.pageInfo.totalElements").value(11))
-                .andExpect(jsonPath("$.data.pageInfo.totalPages").value(3))
-                .andExpect(jsonPath("$.data.pageInfo.sort").value("skuName,asc"));
+                .andExpect(jsonPath("$.data.pageInfo").doesNotExist())
+                .andExpect(jsonPath("$.data.cursorInfo.size").value(5))
+                .andExpect(jsonPath("$.data.cursorInfo.sort").value("skuName,asc"))
+                .andExpect(jsonPath("$.data.cursorInfo.nextCursor").value("next-c"))
+                .andExpect(jsonPath("$.data.cursorInfo.prevCursor").value("prev-c"));
 
-        ArgumentCaptor<PageCondition> captor = ArgumentCaptor.forClass(PageCondition.class);
+        ArgumentCaptor<CursorCondition> captor = ArgumentCaptor.forClass(CursorCondition.class);
         verify(productSkuUseCase).getSkus(any(ProductSkuSearchCondition.class), captor.capture(), any());
-        PageCondition page = captor.getValue();
-        assertThat(page.page()).isEqualTo(2);
-        assertThat(page.size()).isEqualTo(5);
-        assertThat(page.orders()).extracting(SortOrder::property).containsExactly("s.name", "s.skuId");
-        assertThat(page.orders()).extracting(SortOrder::direction).containsOnly(SortDirection.ASC);
+        assertThat(captor.getValue().size()).isEqualTo(5);
+        assertThat(captor.getValue().orders()).extracting(SortOrder::property).containsExactly("s.name", "s.skuId");
+        assertThat(captor.getValue().orders()).extracting(SortOrder::direction).containsOnly(SortDirection.ASC);
+        assertThat(captor.getValue().after()).containsExactly("SKU 이름", 9L);
     }
 
     @Test
-    @DisplayName("SKU 목록은 page·size·sort를 생략하면 1페이지, 20건, 기본 정렬(createdAt,desc)이다")
+    @DisplayName("SKU 목록은 size·sort·cursor를 생략하면 첫 페이지, 20건, 기본 정렬(createdAt,desc)이다")
     void skus_defaultPaging() throws Exception {
         when(productSkuUseCase.getSkus(any(ProductSkuSearchCondition.class), any(), any()))
-                .thenReturn(new PageResult<>(List.of(), 1, 20, 0, "createdAt,desc"));
+                .thenReturn(new CursorResult<>(List.of(), 20, "createdAt,desc", null, null));
 
         mockMvc.perform(get("/api/v1/products/skus"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.pageInfo.totalPages").value(0))
-                .andExpect(jsonPath("$.data.pageInfo.sort").value("createdAt,desc"));
+                .andExpect(jsonPath("$.data.cursorInfo.hasNext").value(false))
+                .andExpect(jsonPath("$.data.cursorInfo.sort").value("createdAt,desc"));
 
-        ArgumentCaptor<PageCondition> captor = ArgumentCaptor.forClass(PageCondition.class);
+        ArgumentCaptor<CursorCondition> captor = ArgumentCaptor.forClass(CursorCondition.class);
         verify(productSkuUseCase).getSkus(any(ProductSkuSearchCondition.class), captor.capture(), any());
-        assertThat(captor.getValue().page()).isEqualTo(1);
+        assertThat(captor.getValue().first()).isTrue();
         assertThat(captor.getValue().size()).isEqualTo(20);
         assertThat(captor.getValue().sortLabel()).isEqualTo("createdAt,desc");
     }
 
     @Test
-    @DisplayName("SKU 목록의 허용되지 않은 sort 필드와 범위를 벗어난 page·size는 400을 반환한다")
+    @DisplayName("SKU 목록의 허용되지 않은 sort 필드, 범위를 벗어난 size, 잘못된 cursor는 400을 반환한다")
     void skus_invalidPaging() throws Exception {
         mockMvc.perform(get("/api/v1/products/skus").param("sort", "unknown,asc"))
                 .andExpect(status().isBadRequest())
@@ -380,7 +381,7 @@ class ProductSkuControllerTest {
                 .andExpect(status().isBadRequest());
         mockMvc.perform(get("/api/v1/products/skus").param("size", "101"))
                 .andExpect(status().isBadRequest());
-        mockMvc.perform(get("/api/v1/products/skus").param("page", "0"))
+        mockMvc.perform(get("/api/v1/products/skus").param("cursor", "not-a-cursor"))
                 .andExpect(status().isBadRequest());
 
         verifyNoInteractions(productSkuUseCase);

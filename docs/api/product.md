@@ -1,7 +1,7 @@
 # Product API 명세
 
 > 기준은 레포. 2026-10-02 Notion(최종 수정 2026-09-24)에서 이전. 공통 규칙은 [conventions.md](conventions.md) 참고.
-> Base path: `/api/v1/products`. 목록 API 중 상품(`GET /products`)과 SKU(`GET /products/skus`)는 `page`·`size`·`sort`와 `data.pageInfo`를 지원하고, 브랜드·카테고리·옵션 그룹·단위 목록은 페이징 없이 `data.items`만 반환한다. 404는 도메인별 코드 사용.
+> Base path: `/api/v1/products`. 목록 API 중 상품(`GET /products`)은 `page`·`size`·`sort`와 `data.pageInfo`를 지원하고, SKU(`GET /products/skus`, #415)는 커서 페이징(`size`·`sort`·`cursor`와 `data.cursorInfo`)이며, 브랜드·카테고리·옵션 그룹·단위 목록은 페이징 없이 `data.items`만 반환한다. 404는 도메인별 코드 사용.
 
 ## 구현 대비 메모
 
@@ -184,9 +184,9 @@
 ## GET /products/skus — SKU 목록
 
 - STORE_OWNER에게는 매입가(`currentPurchasePrice`)와 안전재고(`safetyStockQuantity`) 미노출.
-- Query: `productId`, `brandId`, `categoryId`, `keyword`, `isActive`, `page`, `size`, `sort`. 응답은 `data.items`와 `data.pageInfo`([ADR-032](../adr/032-pagination-and-sorting.md), 공통 규칙은 [conventions.md](conventions.md)).
+- Query: `productId`, `brandId`, `categoryId`, `keyword`, `isActive`, `size`, `sort`, `cursor`. **커서 페이징**이다(2026-12-16, #415): 응답은 `data.items`와 `data.cursorInfo`이고 전체 건수와 페이지 번호는 없다. 다음·이전 페이지는 `cursorInfo.nextCursor`·`prevCursor`를 `cursor`로 보낸다([ADR-032](../adr/032-pagination-and-sorting.md), 공통 규칙은 [conventions.md](conventions.md)).
 - 정렬: 기본은 등록 일시 `createdAt` 내림차순(같으면 `skuId` 내림차순). `sort` 가능 필드: `createdAt`, `skuCode`, `skuName`, `productName`, `currentSupplyPrice`, `isActive`. 매입가(`currentPurchasePrice`)는 점주에게 숨기는 값이라 정렬 필드에서 제외한다. 옵션 값(`optionValues`)은 현재 페이지의 SKU만 조회한다.
-- 에러: 404 `PRODUCT_NOT_FOUND`(존재하지 않는 `productId` 필터), 404 `BRAND_NOT_FOUND`(`brandId`), 404 `CATEGORY_NOT_FOUND`(`categoryId`)
+- 에러: 400(`size` 범위, 허용되지 않은 `sort` 포함, 읽을 수 없거나 다른 `sort`로 만든 `cursor`), 404 `PRODUCT_NOT_FOUND`(존재하지 않는 `productId` 필터), 404 `BRAND_NOT_FOUND`(`brandId`), 404 `CATEGORY_NOT_FOUND`(`categoryId`)
 - 응답 항목에 `optionValues[]` 포함. 응답 `data.items[]`.
 
 ## GET /products/skus/{skuId} — SKU 상세
