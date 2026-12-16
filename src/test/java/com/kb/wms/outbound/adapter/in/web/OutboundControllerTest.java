@@ -35,7 +35,9 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import com.kb.wms.common.paging.TestPages;
 import com.kb.wms.common.paging.SortOrder;
 import com.kb.wms.common.paging.SortDirection;
+import com.kb.wms.common.paging.CursorResult;
 import com.kb.wms.common.paging.PageResult;
+import com.kb.wms.common.paging.CursorCondition;
 import com.kb.wms.common.paging.PageCondition;
 import com.kb.wms.common.exception.BusinessException;
 import com.kb.wms.common.security.UserRole;
@@ -144,7 +146,7 @@ class OutboundControllerTest {
     @Test
     @DisplayName("목록은 data.items와 필터를 전달하고 잘못된 status는 400")
     void list() throws Exception {
-        when(outboundUseCase.searchOutbounds(any(OutboundSearchCondition.class), any(), any())).thenReturn(TestPages.resultOf(List.of(
+        when(outboundUseCase.searchOutbounds(any(OutboundSearchCondition.class), any(), any())).thenReturn(TestPages.cursorResultOf(List.of(
                 new OutboundSummary(7L, "OB-20261005-0001", 3L, "SO-20261005-0001", 1L, "강남점", 2L,
                         "서울 물류센터", OutboundStatus.READY, 2L, null, null, null, NOW))));
 
@@ -299,43 +301,43 @@ class OutboundControllerTest {
     }
 
     @Test
-    @DisplayName("출고 목록은 page·size·sort를 페이지 조건으로 넘기고 pageInfo를 담아 반환한다")
+    @DisplayName("출고 목록은 size·sort·cursor를 커서 조건으로 넘기고 cursorInfo를 담아 반환한다")
     void list_paging() throws Exception {
+        CursorCondition base = CursorCondition.of(5, "outboundNo,asc", null, OutboundController.LIST_SORT);
+        String cursor = CursorResult.of(List.of("x"), List.of(List.<Object>of("OB-009", 9L)), true, base).nextCursor();
         when(outboundUseCase.searchOutbounds(any(OutboundSearchCondition.class), any(), any()))
-                .thenReturn(new PageResult<>(List.of(), 2, 5, 11, "outboundNo,asc"));
+                .thenReturn(new CursorResult<>(List.of(), 5, "outboundNo,asc", "next-c", "prev-c"));
 
-        mockMvc.perform(get("/api/v1/outbounds").param("page", "2").param("size", "5").param("sort", "outboundNo,asc"))
+        mockMvc.perform(get("/api/v1/outbounds").param("size", "5").param("sort", "outboundNo,asc").param("cursor", cursor))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.items").isEmpty())
-                .andExpect(jsonPath("$.data.pageInfo.page").value(2))
-                .andExpect(jsonPath("$.data.pageInfo.size").value(5))
-                .andExpect(jsonPath("$.data.pageInfo.totalElements").value(11))
-                .andExpect(jsonPath("$.data.pageInfo.totalPages").value(3))
-                .andExpect(jsonPath("$.data.pageInfo.sort").value("outboundNo,asc"));
+                .andExpect(jsonPath("$.data.pageInfo").doesNotExist())
+                .andExpect(jsonPath("$.data.cursorInfo.size").value(5))
+                .andExpect(jsonPath("$.data.cursorInfo.sort").value("outboundNo,asc"))
+                .andExpect(jsonPath("$.data.cursorInfo.nextCursor").value("next-c"))
+                .andExpect(jsonPath("$.data.cursorInfo.prevCursor").value("prev-c"));
 
-        ArgumentCaptor<PageCondition> captor = ArgumentCaptor.forClass(PageCondition.class);
+        ArgumentCaptor<CursorCondition> captor = ArgumentCaptor.forClass(CursorCondition.class);
         verify(outboundUseCase).searchOutbounds(any(OutboundSearchCondition.class), captor.capture(), any());
-        PageCondition page = captor.getValue();
-        assertThat(page.page()).isEqualTo(2);
-        assertThat(page.size()).isEqualTo(5);
-        assertThat(page.orders()).extracting(SortOrder::property).containsExactly("ob.outboundNo", "ob.outboundId");
-        assertThat(page.orders()).extracting(SortOrder::direction).containsOnly(SortDirection.ASC);
+        CursorCondition condition = captor.getValue();
+        assertThat(condition.size()).isEqualTo(5);
+        assertThat(condition.orders()).extracting(SortOrder::property).containsExactly("ob.outboundNo", "ob.outboundId");
+        assertThat(condition.after()).containsExactly("OB-009", 9L);
     }
 
     @Test
-    @DisplayName("출고 목록은 page·size·sort를 생략하면 1페이지, 20건, 기본 정렬(createdAt,desc)이다")
+    @DisplayName("출고 목록은 size·sort·cursor를 생략하면 첫 페이지, 20건, 기본 정렬(createdAt,desc)이다")
     void list_defaultPaging() throws Exception {
         when(outboundUseCase.searchOutbounds(any(OutboundSearchCondition.class), any(), any()))
-                .thenReturn(new PageResult<>(List.of(), 1, 20, 0, "createdAt,desc"));
+                .thenReturn(new CursorResult<>(List.of(), 20, "createdAt,desc", null, null));
 
         mockMvc.perform(get("/api/v1/outbounds"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.pageInfo.totalPages").value(0))
-                .andExpect(jsonPath("$.data.pageInfo.sort").value("createdAt,desc"));
+                .andExpect(jsonPath("$.data.cursorInfo.hasNext").value(false))
+                .andExpect(jsonPath("$.data.cursorInfo.sort").value("createdAt,desc"));
 
-        ArgumentCaptor<PageCondition> captor = ArgumentCaptor.forClass(PageCondition.class);
+        ArgumentCaptor<CursorCondition> captor = ArgumentCaptor.forClass(CursorCondition.class);
         verify(outboundUseCase).searchOutbounds(any(OutboundSearchCondition.class), captor.capture(), any());
-        assertThat(captor.getValue().page()).isEqualTo(1);
+        assertThat(captor.getValue().first()).isTrue();
         assertThat(captor.getValue().size()).isEqualTo(20);
         assertThat(captor.getValue().sortLabel()).isEqualTo("createdAt,desc");
     }
@@ -350,7 +352,7 @@ class OutboundControllerTest {
                 .andExpect(status().isBadRequest());
         mockMvc.perform(get("/api/v1/outbounds").param("size", "101"))
                 .andExpect(status().isBadRequest());
-        mockMvc.perform(get("/api/v1/outbounds").param("page", "0"))
+        mockMvc.perform(get("/api/v1/outbounds").param("cursor", "not-a-cursor"))
                 .andExpect(status().isBadRequest());
 
         verifyNoInteractions(outboundUseCase);

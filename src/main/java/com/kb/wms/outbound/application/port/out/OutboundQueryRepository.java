@@ -4,6 +4,8 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
+import com.kb.wms.common.paging.CursorCondition;
+import com.kb.wms.common.paging.CursorResult;
 import com.kb.wms.common.paging.PageCondition;
 import com.kb.wms.common.paging.PageResult;
 import com.kb.wms.outbound.application.port.in.query.OutboundSearchCondition;
@@ -33,7 +35,7 @@ public interface OutboundQueryRepository {
     Optional<Long> findActiveOutboundIdByAllocationId(Long allocationId);
 
     /** 출고 목록. 생성 일시 내림차순, 같으면 출고 ID 내림차순. */
-    PageResult<OutboundSummary> searchOutbounds(OutboundSearchCondition condition, PageCondition page);
+    CursorResult<OutboundSummary> searchOutbounds(OutboundSearchCondition condition, CursorCondition cursor);
 
     Optional<OutboundView> findOutboundView(Long outboundId);
 
