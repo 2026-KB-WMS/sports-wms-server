@@ -1,10 +1,11 @@
--- WMS 스키마 baseline (이슈 #283).
--- 기존 V1~V28 마이그레이션을 최종 스키마와 시드 데이터로 통합한 파일이다. 이후 변경은 V2부터 추가한다.
+-- WMS 스키마 baseline (이슈 #283, 2차 통합 이슈 #430).
+-- 마이그레이션을 최종 스키마와 시드 데이터로 통합한 파일이다(1차: V1~V28, 2차: V1~V11, ADR-031). 이후 변경은 V2부터 추가한다.
+-- 데이터를 옮기거나 파생 데이터를 채우던 SQL은 새 환경에서 의미가 없어 넣지 않았다.
 --
 -- 구성
 --   1) 테이블 (FK 제약은 제외)
 --   2) 외래 키 (참조 순서와 무관하게 한 번에 추가)
---   3) 시드 데이터 (위치 코드 시퀀스, 카테고리·옵션 마스터, 브랜드)
+--   3) 시드 데이터 (위치 코드·업무 번호 시퀀스, 카테고리·옵션 마스터, 브랜드)
 --
 -- 규칙
 --   - 엔티티는 @ManyToOne 없이 ID로만 참조하지만 DB에는 FK를 건다(ADR-005).
@@ -77,6 +78,7 @@ CREATE TABLE `product_sku` (
   UNIQUE KEY `uk_product_sku_code` (`sku_code`),
   UNIQUE KEY `uk_product_sku_barcode` (`barcode`),
   KEY `idx_product_sku_product_id` (`product_id`),
+  KEY `idx_product_sku_created_at` (`created_at`,`sku_id`),
   CONSTRAINT `ck_product_sku_purchase_price` CHECK (((`current_purchase_price` is null) or (`current_purchase_price` >= 0))),
   CONSTRAINT `ck_product_sku_supply_price` CHECK (((`current_supply_price` is null) or (`current_supply_price` >= 0)))
 );
@@ -169,9 +171,11 @@ CREATE TABLE `lot` (
   `unit_cost` decimal(18,2) NOT NULL,
   `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  `expiry_sort_date` date NOT NULL DEFAULT '9999-12-31',
   PRIMARY KEY (`lot_id`),
   UNIQUE KEY `uk_lot_sku_supplier_number` (`sku_id`,`supplier_id`,`lot_number`),
   KEY `idx_lot_supplier_id` (`supplier_id`),
+  KEY `idx_lot_expiry_sort` (`expiry_sort_date`,`lot_id`),
   CONSTRAINT `ck_lot_unit_cost` CHECK ((`unit_cost` >= 0))
 );
 
@@ -185,9 +189,11 @@ CREATE TABLE `inventory_lot` (
   `last_counted_at` datetime DEFAULT NULL,
   `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  `lot_expiry_sort_date` date NOT NULL DEFAULT '9999-12-31',
   PRIMARY KEY (`inventory_lot_id`),
   UNIQUE KEY `uk_inventory_lot_section_lot` (`section_id`,`lot_id`),
   KEY `idx_inventory_lot_lot_id` (`lot_id`),
+  KEY `idx_inventory_lot_expiry_sort` (`lot_expiry_sort_date`,`inventory_lot_id`),
   CONSTRAINT `ck_inventory_lot_quantity` CHECK (((`allocated_quantity` >= 0) and (`allocated_quantity` <= `on_hand_quantity`)))
 );
 
@@ -268,7 +274,8 @@ CREATE TABLE `purchase_order` (
   PRIMARY KEY (`purchase_order_id`),
   UNIQUE KEY `uk_purchase_order_no` (`purchase_order_no`),
   KEY `idx_purchase_order_warehouse_status` (`warehouse_id`,`status`),
-  KEY `idx_purchase_order_created_by` (`created_by`)
+  KEY `idx_purchase_order_created_by` (`created_by`),
+  KEY `idx_purchase_order_created_at` (`created_at`)
 );
 
 CREATE TABLE `purchase_order_line` (
@@ -313,7 +320,8 @@ CREATE TABLE `inbound` (
   KEY `idx_inbound_purchase_order_status` (`purchase_order_id`,`status`),
   KEY `idx_inbound_warehouse_status` (`warehouse_id`,`status`),
   KEY `idx_inbound_received_by` (`received_by`),
-  KEY `idx_inbound_supplier_order_id` (`supplier_order_id`)
+  KEY `idx_inbound_supplier_order_id` (`supplier_order_id`),
+  KEY `idx_inbound_arrived_at` (`arrived_at`)
 );
 
 CREATE TABLE `inbound_line` (
@@ -379,7 +387,8 @@ CREATE TABLE `store_order` (
   KEY `idx_store_order_store_status` (`store_id`,`status`),
   KEY `idx_store_order_warehouse_status` (`warehouse_id`,`status`),
   KEY `idx_store_order_status_requested_at` (`status`,`requested_at`),
-  KEY `idx_store_order_created_by` (`created_by`)
+  KEY `idx_store_order_created_by` (`created_by`),
+  KEY `idx_store_order_requested_at` (`requested_at`)
 );
 
 CREATE TABLE `store_order_line` (
@@ -406,6 +415,7 @@ CREATE TABLE `stock_allocation` (
   `allocation_id` bigint NOT NULL AUTO_INCREMENT,
   `store_order_line_id` bigint NOT NULL,
   `inventory_lot_id` bigint NOT NULL,
+  `warehouse_id` bigint NOT NULL,
   `allocated_quantity` bigint NOT NULL,
   `picked_quantity` bigint NOT NULL DEFAULT '0',
   `status` varchar(20) NOT NULL DEFAULT 'ALLOCATED',
@@ -418,6 +428,8 @@ CREATE TABLE `stock_allocation` (
   KEY `idx_stock_allocation_line_status` (`store_order_line_id`,`status`),
   KEY `idx_stock_allocation_lot_status` (`inventory_lot_id`,`status`),
   KEY `idx_stock_allocation_allocated_by` (`allocated_by`),
+  KEY `idx_stock_allocation_allocated_at` (`allocated_at`),
+  KEY `idx_stock_allocation_warehouse_allocated_at` (`warehouse_id`,`allocated_at`,`allocation_id`),
   CONSTRAINT `ck_stock_allocation_allocated_quantity` CHECK ((`allocated_quantity` > 0)),
   CONSTRAINT `ck_stock_allocation_picked_quantity` CHECK (((`picked_quantity` >= 0) and (`picked_quantity` <= `allocated_quantity`))),
   CONSTRAINT `ck_stock_allocation_status` CHECK ((`status` in (_utf8mb4'ALLOCATED',_utf8mb4'PICKED',_utf8mb4'RELEASED')))
@@ -439,6 +451,7 @@ CREATE TABLE `outbound` (
   KEY `idx_outbound_order_status` (`store_order_id`,`status`),
   KEY `idx_outbound_status_created` (`status`,`created_at`),
   KEY `idx_outbound_shipped_by` (`shipped_by`),
+  KEY `idx_outbound_created_at` (`created_at`),
   CONSTRAINT `ck_outbound_status` CHECK ((`status` in (_utf8mb4'READY',_utf8mb4'PICKING',_utf8mb4'PICKED',_utf8mb4'SHIPPED',_utf8mb4'DELIVERED',_utf8mb4'CANCELED')))
 );
 
@@ -545,7 +558,56 @@ CREATE TABLE `supplier_order` (
   PRIMARY KEY (`supplier_order_id`),
   UNIQUE KEY `uk_supplier_order_no` (`supplier_order_no`),
   UNIQUE KEY `uk_supplier_order_po_supplier` (`purchase_order_id`,`supplier_id`),
-  KEY `idx_supplier_order_supplier_status` (`supplier_id`,`status`)
+  KEY `idx_supplier_order_supplier_status` (`supplier_id`,`status`),
+  KEY `idx_supplier_order_created_at` (`created_at`)
+);
+
+-- 업무 번호(입고·창고 발주·공급처 발주서·출고·지점 발주) 번호표. 종류별 한 행을 잠근 채 올리고, 날짜가 바뀌면 1부터 다시 센다(#370).
+CREATE TABLE `document_no_sequence` (
+  `sequence_key` varchar(30) NOT NULL,
+  `last_date` date NOT NULL,
+  `last_no` bigint NOT NULL,
+  PRIMARY KEY (`sequence_key`)
+);
+
+-- SKU×창고 재고 합계(ADR-036). 재고 행·로트 상태가 바뀌는 트랜잭션에서 차이만큼 더한다.
+-- 행이 있으면 그 창고에 그 SKU의 재고 행이 하나 이상 있다는 뜻이다(수량 0 포함).
+CREATE TABLE `inventory_sku_summary` (
+  `inventory_sku_summary_id` bigint NOT NULL AUTO_INCREMENT,
+  `sku_id` bigint NOT NULL,
+  `warehouse_id` bigint NOT NULL,
+  `total_quantity` bigint NOT NULL DEFAULT '0',
+  `available_quantity` bigint NOT NULL DEFAULT '0',
+  `allocated_quantity` bigint NOT NULL DEFAULT '0',
+  `defective_quantity` bigint NOT NULL DEFAULT '0',
+  PRIMARY KEY (`inventory_sku_summary_id`),
+  UNIQUE KEY `uk_inventory_sku_summary_sku_warehouse` (`sku_id`,`warehouse_id`),
+  KEY `idx_inventory_sku_summary_warehouse` (`warehouse_id`)
+);
+
+-- 창고×로트 소속(ADR-038). 재고 행이 생기거나 입고가 완료된 창고에 로트를 넣고, 유통기한 정렬 값을 함께 둔다.
+CREATE TABLE `lot_warehouse` (
+  `lot_warehouse_id` bigint NOT NULL AUTO_INCREMENT,
+  `warehouse_id` bigint NOT NULL,
+  `lot_id` bigint NOT NULL,
+  `lot_expiry_sort_date` date NOT NULL,
+  PRIMARY KEY (`lot_warehouse_id`),
+  UNIQUE KEY `uk_lot_warehouse_warehouse_lot` (`warehouse_id`,`lot_id`),
+  KEY `idx_lot_warehouse_expiry_sort` (`warehouse_id`,`lot_expiry_sort_date`,`lot_id`),
+  KEY `idx_lot_warehouse_lot_id` (`lot_id`)
+);
+
+-- 안전 재고보다 가용 재고가 적은 (창고, SKU)(ADR-040). 재고 합계·안전 재고·SKU 상태·창고가 바뀌는 트랜잭션 안에서 다시 계산한다.
+CREATE TABLE `inventory_low_stock` (
+  `inventory_low_stock_id` bigint NOT NULL AUTO_INCREMENT,
+  `warehouse_id` bigint NOT NULL,
+  `sku_id` bigint NOT NULL,
+  `available_quantity` bigint NOT NULL,
+  `shortage_quantity` bigint NOT NULL,
+  PRIMARY KEY (`inventory_low_stock_id`),
+  UNIQUE KEY `uk_inventory_low_stock_warehouse_sku` (`warehouse_id`,`sku_id`),
+  KEY `idx_inventory_low_stock_warehouse_shortage` (`warehouse_id`,`shortage_quantity`,`sku_id`),
+  KEY `idx_inventory_low_stock_sku` (`sku_id`)
 );
 
 
@@ -727,6 +789,27 @@ ALTER TABLE `supplier_order`
 ALTER TABLE `supplier_order`
     ADD CONSTRAINT `fk_supplier_order_supplier` FOREIGN KEY (`supplier_id`) REFERENCES `supplier` (`supplier_id`);
 
+ALTER TABLE `stock_allocation`
+    ADD CONSTRAINT `fk_stock_allocation_warehouse` FOREIGN KEY (`warehouse_id`) REFERENCES `warehouse` (`warehouse_id`);
+
+ALTER TABLE `inventory_sku_summary`
+    ADD CONSTRAINT `fk_inventory_sku_summary_sku` FOREIGN KEY (`sku_id`) REFERENCES `product_sku` (`sku_id`);
+
+ALTER TABLE `inventory_sku_summary`
+    ADD CONSTRAINT `fk_inventory_sku_summary_warehouse` FOREIGN KEY (`warehouse_id`) REFERENCES `warehouse` (`warehouse_id`);
+
+ALTER TABLE `lot_warehouse`
+    ADD CONSTRAINT `fk_lot_warehouse_warehouse` FOREIGN KEY (`warehouse_id`) REFERENCES `warehouse` (`warehouse_id`);
+
+ALTER TABLE `lot_warehouse`
+    ADD CONSTRAINT `fk_lot_warehouse_lot` FOREIGN KEY (`lot_id`) REFERENCES `lot` (`lot_id`);
+
+ALTER TABLE `inventory_low_stock`
+    ADD CONSTRAINT `fk_inventory_low_stock_warehouse` FOREIGN KEY (`warehouse_id`) REFERENCES `warehouse` (`warehouse_id`);
+
+ALTER TABLE `inventory_low_stock`
+    ADD CONSTRAINT `fk_inventory_low_stock_sku` FOREIGN KEY (`sku_id`) REFERENCES `product_sku` (`sku_id`);
+
 
 -- ============================================================
 -- 3. 시드 데이터
@@ -743,6 +826,12 @@ CROSS JOIN (
     UNION ALL SELECT 'JB' UNION ALL SELECT 'JN' UNION ALL SELECT 'GB' UNION ALL SELECT 'GN'
     UNION ALL SELECT 'JJ'
 ) r;
+
+-- 업무 번호 시퀀스 초기값: 종류마다 오늘 날짜, 0번에서 시작한다
+INSERT INTO document_no_sequence (sequence_key, last_date, last_no)
+SELECT t.sequence_key, CURDATE(), 0
+FROM (SELECT 'INBOUND' AS sequence_key UNION ALL SELECT 'PURCHASE_ORDER' UNION ALL SELECT 'SUPPLIER_ORDER'
+      UNION ALL SELECT 'OUTBOUND' UNION ALL SELECT 'STORE_ORDER') t;
 
 -- 기준 데이터 시드(ADR-025): 스포츠 용품 카테고리, 옵션 그룹·값(코드 포함), 카테고리별 옵션 그룹 지정.
 -- 이미 같은 코드·이름·값이 있으면 건너뛰므로(INSERT IGNORE) 기존 데이터는 바뀌지 않는다.
