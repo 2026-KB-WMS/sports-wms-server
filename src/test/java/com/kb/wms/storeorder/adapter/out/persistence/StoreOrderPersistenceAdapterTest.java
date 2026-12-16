@@ -1,9 +1,9 @@
 package com.kb.wms.storeorder.adapter.out.persistence;
 
-import com.kb.wms.common.paging.PageResult;
+import com.kb.wms.common.paging.CursorResult;
 import com.kb.wms.common.paging.TestPages;
 import com.kb.wms.common.paging.SortDirection;
-import com.kb.wms.common.paging.PageCondition;
+import com.kb.wms.common.paging.CursorCondition;
 import com.kb.wms.auth.application.port.out.UserRepository;
 import com.kb.wms.auth.domain.entity.User;
 import com.kb.wms.common.security.UserRole;
@@ -34,6 +34,7 @@ import com.kb.wms.product.domain.enums.ProductStatus;
 import com.kb.wms.store.adapter.out.persistence.entity.StoreJpaEntity;
 import com.kb.wms.store.adapter.out.persistence.repository.StoreJpaRepository;
 import com.kb.wms.store.domain.enums.StoreStatus;
+import com.kb.wms.storeorder.adapter.in.web.StoreOrderController;
 import com.kb.wms.storeorder.application.port.in.query.StoreOrderSearchCondition;
 import com.kb.wms.storeorder.application.port.in.result.StoreOrderLineView;
 import com.kb.wms.storeorder.application.port.in.result.StoreOrderSummary;
@@ -63,81 +64,62 @@ import com.kb.wms.warehouse.domain.enums.WarehouseStatus;
 @TestPropertySource(properties = "spring.flyway.enabled=false")
 class StoreOrderPersistenceAdapterTest {
 
-    private static final PageCondition PAGE = TestPages.firstPage(
+    private static final CursorCondition PAGE = TestPages.firstCursor(
             TestPages.order("o.requestedAt", SortDirection.DESC),
             TestPages.order("o.storeOrderId", SortDirection.DESC));
 
+    private static CursorCondition sortedBy(String field, SortDirection direction) {
+        return CursorCondition.of(null, field + "," + direction.name().toLowerCase(), null, StoreOrderController.LIST_SORT);
+    }
+
     @Test
-    @DisplayName("페이지 크기만큼 자르고 전체 건수는 발주 건수로 센다 (항목이 여러 개여도 1건)")
-    void search_paging() {
-        PageResult<StoreOrderSummary> first = queryRepository.search(noCondition(), new PageCondition(1, 2, PAGE.orders()));
-        PageResult<StoreOrderSummary> second = queryRepository.search(noCondition(), new PageCondition(2, 2, PAGE.orders()));
+    @DisplayName("크기만큼 자르고 다음 커서로 이어 읽는다 (항목이 여러 개여도 발주 1건이 한 행)")
+    void search_cursorPaging() {
+        CursorCondition firstTwo = CursorCondition.of(2, null, null, StoreOrderController.LIST_SORT);
+        CursorResult<StoreOrderSummary> first = queryRepository.search(noCondition(), firstTwo);
 
         assertThat(first.items()).extracting(StoreOrderSummary::storeOrderId).containsExactly(so3, so2);
+        assertThat(first.hasNext()).isTrue();
+        CursorResult<StoreOrderSummary> second = queryRepository.search(noCondition(),
+                CursorCondition.of(2, null, first.nextCursor(), StoreOrderController.LIST_SORT));
         assertThat(second.items()).extracting(StoreOrderSummary::storeOrderId).containsExactly(so1);
-        // 항목 행은 4개지만 발주는 3건
-        assertThat(first.totalElements()).isEqualTo(3);
-        assertThat(first.totalPages()).isEqualTo(2);
+        assertThat(second.hasNext()).isFalse();
     }
 
     @Test
-    @DisplayName("전체 건수는 담당 범위와 필터를 적용한 발주 건수다")
-    void search_pagingCountFollowsScope() {
-        PageResult<StoreOrderSummary> result = queryRepository.search(new StoreOrderSearchCondition(
-                null, null, null, null, null, null, List.of(gangnam), null), new PageCondition(1, 1, PAGE.orders()));
-
-        assertThat(result.items()).hasSize(1);
-        assertThat(result.totalElements()).isEqualTo(2);
-    }
-
-    @Test
-    @DisplayName("항목 수와 총액(집계)으로 정렬하고, 같은 값은 발주 ID로 순서를 고정한다")
+    @DisplayName("항목 수와 총액(하위 쿼리)으로 정렬하고, 같은 값은 발주 ID로 순서를 고정한다")
     void search_sortedByAggregate() {
-        PageCondition byLineCount = TestPages.firstPage(
-                TestPages.order("count(l)", SortDirection.DESC), TestPages.order("o.storeOrderId", SortDirection.ASC));
-        PageCondition byAmount = TestPages.firstPage(
-                TestPages.order("sum(l.requestedQuantity * l.requestedUnitSupplyPrice)", SortDirection.DESC),
-                TestPages.order("o.storeOrderId", SortDirection.DESC));
-
-        // 항목 수: SO1 2줄, SO2·SO3 1줄
-        assertThat(queryRepository.search(noCondition(), byLineCount).items())
-                .extracting(StoreOrderSummary::storeOrderId).containsExactly(so1, so2, so3);
+        // 항목 수: SO1 2줄, SO2·SO3 1줄 (같은 값은 ID 내림차순 보조 정렬)
+        assertThat(queryRepository.search(noCondition(), sortedBy("lineCount", SortDirection.DESC)).items())
+                .extracting(StoreOrderSummary::storeOrderId).containsExactly(so1, so3, so2);
         // 총액: SO1 200,000, SO2·SO3 10,000
-        PageResult<StoreOrderSummary> byTotal = queryRepository.search(noCondition(), byAmount);
-        assertThat(byTotal.items()).extracting(StoreOrderSummary::storeOrderId).containsExactly(so1, so3, so2);
-        assertThat(byTotal.totalElements()).isEqualTo(3);
+        assertThat(queryRepository.search(noCondition(), sortedBy("totalAmount", SortDirection.DESC)).items())
+                .extracting(StoreOrderSummary::storeOrderId).containsExactly(so1, so3, so2);
     }
 
     @Test
     @DisplayName("조인한 지점명으로 정렬하고, 같은 값은 발주 ID로 순서를 고정한다")
     void search_sortedByStoreName() {
-        PageCondition byStore = TestPages.firstPage(
-                TestPages.order("s.name", SortDirection.ASC), TestPages.order("o.storeOrderId", SortDirection.ASC));
-
-        // 강남점(SO1, SO2: ID 오름차순) → 부산점(SO3)
-        assertThat(queryRepository.search(noCondition(), byStore).items())
-                .extracting(StoreOrderSummary::storeOrderId).containsExactly(so1, so2, so3);
+        // 강남점(SO1, SO2) → 부산점(SO3)
+        assertThat(queryRepository.search(noCondition(), sortedBy("storeName", SortDirection.ASC)).items())
+                .extracting(StoreOrderSummary::storeName).containsExactly("강남점", "강남점", "부산점");
     }
 
     @Test
     @DisplayName("조인한 창고명으로 정렬한다 (창고 범위로 배정된 발주만)")
     void search_sortedByWarehouseName() {
-        PageCondition byWarehouse = TestPages.firstPage(
-                TestPages.order("w.name", SortDirection.DESC), TestPages.order("o.storeOrderId", SortDirection.DESC));
-
         // 서울(SO2) → 부산(SO3)
         assertThat(queryRepository.search(new StoreOrderSearchCondition(
-                null, null, null, null, null, null, null, List.of(seoul, busan)), byWarehouse).items())
+                null, null, null, null, null, null, null, List.of(seoul, busan)),
+                sortedBy("warehouseName", SortDirection.DESC)).items())
                 .extracting(StoreOrderSummary::storeOrderId).containsExactly(so2, so3);
     }
 
     @Test
-    @DisplayName("범위를 넘어선 페이지는 빈 목록이고 전체 건수는 그대로다")
-    void search_pageBeyondEnd() {
-        PageResult<StoreOrderSummary> result = queryRepository.search(noCondition(), new PageCondition(5, 2, PAGE.orders()));
-
-        assertThat(result.items()).isEmpty();
-        assertThat(result.totalElements()).isEqualTo(3);
+    @DisplayName("정렬 필드마다 다음 커서로 끝까지, 이전 커서로 처음까지 돌아온 순서가 한 번에 읽은 순서와 같다")
+    void search_cursorWalkEverySort() {
+        TestPages.assertCursorWalk(StoreOrderController.LIST_SORT, 3,
+                cursor -> queryRepository.search(noCondition(), cursor), StoreOrderSummary::storeOrderId);
     }
 
     @Autowired UserRepository userRepository;
