@@ -31,8 +31,8 @@ const TARGETS = {
   inventory: { path: '/inventory', cursor: true, variants: [
     ['all', {}], ['next', {}], ['warehouse', { warehouseId: 1 }], ['sku', { skuId: 'sku' }], ['keyword', { keyword: 'PERF-S00001' }]] },
   // 창고·구역이 필수다(#398). 구역은 setup에서 창고 1의 구역 중 하나로 정한다
-  'by-section': { path: '/inventory/by-section', paged: true, variants: [
-    ['section', { warehouseId: 1, sectionId: 'section' }], ['section-sku', { warehouseId: 1, sectionId: 'section', skuId: 'sku' }]] },
+  'by-section': { path: '/inventory/by-section', cursor: true, variants: [
+    ['section', { warehouseId: 1, sectionId: 'section' }], ['next', { warehouseId: 1, sectionId: 'section' }], ['section-sku', { warehouseId: 1, sectionId: 'section', skuId: 'sku' }]] },
   // 커서 페이징(#407). next는 VU마다 앞 응답의 nextCursor로 계속 다음 페이지를 읽는다(깊은 페이지 대신)
   'by-lot': { path: '/inventory/by-lot', cursor: true, variants: [
     ['all', {}], ['next', {}], ['warehouse', { warehouseId: 1 }], ['sku', { skuId: 'sku' }]] },

@@ -77,7 +77,8 @@ public class InventoryController {
             .build();
 
     /** 구역별 정렬 규칙. 기본은 창고, 구역 코드, SKU 코드순. 같은 값은 구역+SKU로 순서를 고정한다. */
-    static final SortSpec SECTION_SORT = SortSpec.builder()
+    /** 저장소 테스트가 정렬 필드마다 커서를 확인하려고 공개한다. */
+    public static final SortSpec SECTION_SORT = SortSpec.builder()
             .field("warehouseId", "w.warehouseId")
             .field("warehouseName", "w.name")
             .field("sectionCode", "ws.sectionCode")
@@ -154,20 +155,20 @@ public class InventoryController {
     }
 
     @GetMapping("/api/v1/inventory/by-section")
-    public ApiResponse<PageResponse<InventorySectionSummaryResponse>> getInventoriesBySection(
+    public ApiResponse<CursorResponse<InventorySectionSummaryResponse>> getInventoriesBySection(
             @AuthenticationPrincipal AuthenticatedUser principal,
             @RequestParam(required = false) Long warehouseId,
             @RequestParam(required = false) Long sectionId,
             @RequestParam(required = false) Long categoryId,
             @RequestParam(required = false) Long skuId,
             @RequestParam(required = false) String keyword,
-            @RequestParam(required = false) Integer page,
             @RequestParam(required = false) Integer size,
-            @RequestParam(required = false) String sort) {
-        PageCondition pageCondition = PageCondition.of(page, size, sort, SECTION_SORT);
-        return ApiResponse.ok(PageResponse.of(
+            @RequestParam(required = false) String sort,
+            @RequestParam(required = false) String cursor) {
+        CursorCondition cursorCondition = CursorCondition.of(size, sort, cursor, SECTION_SORT);
+        return ApiResponse.ok(CursorResponse.of(
                 inventoryQueryUseCase.getInventoriesBySection(InventorySectionSearchCondition.unscoped(
-                        warehouseId, sectionId, categoryId, skuId, keyword), pageCondition, principal),
+                        warehouseId, sectionId, categoryId, skuId, keyword), cursorCondition, principal),
                 InventorySectionSummaryResponse::from));
     }
 

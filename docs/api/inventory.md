@@ -1,7 +1,7 @@
 # Inventory API 명세
 
 > 기준은 레포. 2026-10-02 Notion(최종 수정 2026-09-24)에서 이전. 공통 규칙은 [conventions.md](conventions.md) 참고.
-> Base path: `/api/v1/inventory`, `/api/v1/lots`. 목록 API 중 `/inventory/by-section`, `/inventory/low-stock`, `/inventory/transactions`는 `page`·`size`·`sort`와 `data.pageInfo`를 지원하고, `GET /inventory`(#417), `/inventory/by-lot`(#407)과 `/lots`(#413)는 커서 페이징(`size`·`sort`·`cursor`와 `data.cursorInfo`)이다. `/inventory/{inventoryId}/transactions`는 페이징 없음(`data.items`/`items[]`만). 404는 도메인별 코드 사용.
+> Base path: `/api/v1/inventory`, `/api/v1/lots`. 목록 API 중 `/inventory/low-stock`, `/inventory/transactions`는 `page`·`size`·`sort`와 `data.pageInfo`를 지원하고, `GET /inventory`(#417), `/inventory/by-section`(#419), `/inventory/by-lot`(#407)과 `/lots`(#413)는 커서 페이징(`size`·`sort`·`cursor`와 `data.cursorInfo`)이다. `/inventory/{inventoryId}/transactions`는 페이징 없음(`data.items`/`items[]`만). 404는 도메인별 코드 사용.
 
 ## 구현 대비 메모
 
@@ -60,14 +60,14 @@
 
 ## GET /inventory/by-section — 구역 × SKU 단위 재고
 
-- Query: `warehouseId`(필수), `sectionId`(필수), `categoryId`, `skuId`, `keyword`(SKU 코드·명), `page`, `size`, `sort`. 응답은 `data.items`와 `data.pageInfo`([ADR-032](../adr/032-pagination-and-sorting.md), 공통 규칙은 [conventions.md](conventions.md)).
+- Query: `warehouseId`(필수), `sectionId`(필수), `categoryId`, `skuId`, `keyword`(SKU 코드·명), `size`, `sort`, `cursor`. **커서 페이징**이다(2026-12-16, #419): 응답은 `data.items`와 `data.cursorInfo`이고 전체 건수와 페이지 번호는 없다. 다음·이전 페이지는 `cursorInfo.nextCursor`·`prevCursor`를 `cursor`로 보낸다([ADR-032](../adr/032-pagination-and-sorting.md), 공통 규칙은 [conventions.md](conventions.md)).
 - **창고·구역 필수**(2026-12-15, #398): 둘 중 하나라도 없으면 400 `VALIDATION_ERROR`. 구역×SKU 조합이 재고 행 수만큼 많아 창고 전체를 묶으면 수십 초가 걸리기 때문이다. 화면은 창고와 그 창고의 첫 구역을 기본 선택한다.
-- 정렬: 기본은 `warehouseId` → `sectionCode` → `skuCode` 오름차순(`sort`를 주면 그 필드 하나와 구역+SKU 순서를 보조 정렬로 쓴다). `sort` 가능 필드: `warehouseId`, `warehouseName`, `sectionCode`, `skuCode`, `skuName`, `categoryName`, `totalQuantity`, `availableQuantity`, `allocatedQuantity`, `defectiveQuantity`. 전체 건수는 구역+SKU 행 수다.
+- 정렬: 기본은 `warehouseId` → `sectionCode` → `skuCode` 오름차순(`sort`를 주면 그 필드 하나와 구역+SKU 순서를 보조 정렬로 쓴다). `sort` 가능 필드: `warehouseId`, `warehouseName`, `sectionCode`, `skuCode`, `skuName`, `categoryName`, `totalQuantity`, `availableQuantity`, `allocatedQuantity`, `defectiveQuantity`. 구역이 하나라 창고·구역 정렬은 결과 순서를 바꾸지 않는다. 수량 정렬은 구역의 재고 행을 SKU별로 모두 묶어 정렬하므로 다른 정렬보다 느리다.
 - 응답 항목: `warehouseId, warehouseName, sectionId, sectionCode, sectionName, skuId, skuCode, skuName, unit, categoryId, categoryName, totalQuantity, availableQuantity, allocatedQuantity, defectiveQuantity`
 - 집계: 구역과 SKU 조합마다 한 행. 수량 기준은 `GET /inventory`와 같다(`totalQuantity`=보유 합, `allocatedQuantity`=할당 합, `defectiveQuantity`=DEFECTIVE 보유 합, `availableQuantity`=AVAILABLE 재고의 (보유−할당) 합). 보유 0 행은 제외한다.
 - `categoryId`는 SKU 상품의 카테고리와 정확히 일치하는 행만 걸러낸다(하위 카테고리 미포함).
 - 행을 눌러 로트별로 볼 때는 `GET /inventory/by-lot?warehouseId&sectionId&skuId`를 쓴다.
-- 에러: 400(`warehouseId`·`sectionId` 누락), 404(존재하지 않는 `warehouseId`/`sectionId`/`categoryId`/`skuId` 필터), 403(비담당 창고·구역)
+- 에러: 400(`warehouseId`·`sectionId` 누락, `size` 범위, 허용되지 않은 `sort` 포함, 읽을 수 없거나 다른 `sort`로 만든 `cursor`), 404(존재하지 않는 `warehouseId`/`sectionId`/`categoryId`/`skuId` 필터), 403(비담당 창고·구역)
 
 ## GET /inventory/by-lot — 로트 단위 재고
 

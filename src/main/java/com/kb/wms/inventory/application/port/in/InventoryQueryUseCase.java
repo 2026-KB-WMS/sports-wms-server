@@ -30,8 +30,9 @@ public interface InventoryQueryUseCase {
     CursorResult<InventorySkuSummary> getInventories(InventorySearchCondition condition, CursorCondition cursor,
                                                      AuthenticatedUser actor);
 
-    PageResult<InventorySectionSummary> getInventoriesBySection(InventorySectionSearchCondition condition,
-                                                                PageCondition page,
+    /** 커서 페이징(ADR-032 개정, #419). 전체 건수를 세지 않는다. */
+    CursorResult<InventorySectionSummary> getInventoriesBySection(InventorySectionSearchCondition condition,
+                                                                  CursorCondition cursor,
                                                          AuthenticatedUser actor);
 
     /** 커서 페이징(ADR-032 개정, #407). 전체 건수를 세지 않는다. */

@@ -100,7 +100,8 @@ public interface InventoryLotJpaRepository extends JpaRepository<InventoryLotJpa
             """)
     boolean existsStockInWarehouse(@Param("warehouseId") Long warehouseId);
 
-    @Query(value = """
+    /** 구역별 재고 2단계: 커서로 고른 SKU의 구역 합계만 읽는다(#419). 보유 0 행은 빼고 합산한다. */
+    @Query("""
             select new com.kb.wms.inventory.application.port.in.result.InventorySectionSummary(
                 w.warehouseId, w.name, ws.sectionId, ws.sectionCode, ws.name,
                 s.skuId, s.skuCode, s.name, s.unit, c.categoryId, c.name,
@@ -119,44 +120,13 @@ public interface InventoryLotJpaRepository extends JpaRepository<InventoryLotJpa
             join WarehouseSectionJpaEntity ws on ws.sectionId = il.sectionId
             join WarehouseJpaEntity w on w.warehouseId = ws.warehouseId
             where il.onHandQuantity > 0
-              and (:warehouseId is null or w.warehouseId = :warehouseId)
-              and (:scoped = false or w.warehouseId in :warehouseIds)
-              and (:sectionId is null or ws.sectionId = :sectionId)
-              and (:categoryId is null or c.categoryId = :categoryId)
-              and (:skuId is null or s.skuId = :skuId)
-              and (:keyword is null
-                   or lower(s.skuCode) like lower(concat('%', :keyword, '%'))
-                   or lower(s.name) like lower(concat('%', :keyword, '%')))
+              and il.sectionId = :sectionId
+              and s.skuId in :skuIds
             group by w.warehouseId, w.name, ws.sectionId, ws.sectionCode, ws.name,
                      s.skuId, s.skuCode, s.name, s.unit, c.categoryId, c.name
-            """,
-            countQuery = """
-            select count(distinct concat(cast(ws.sectionId as string), '-', cast(s.skuId as string)))
-            from InventoryLotJpaEntity il
-            join LotJpaEntity l on l.lotId = il.lotId
-            join ProductSkuJpaEntity s on s.skuId = l.skuId
-            join ProductJpaEntity p on p.productId = s.productId
-            join CategoryJpaEntity c on c.categoryId = p.categoryId
-            join WarehouseSectionJpaEntity ws on ws.sectionId = il.sectionId
-            join WarehouseJpaEntity w on w.warehouseId = ws.warehouseId
-            where il.onHandQuantity > 0
-              and (:warehouseId is null or w.warehouseId = :warehouseId)
-              and (:scoped = false or w.warehouseId in :warehouseIds)
-              and (:sectionId is null or ws.sectionId = :sectionId)
-              and (:categoryId is null or c.categoryId = :categoryId)
-              and (:skuId is null or s.skuId = :skuId)
-              and (:keyword is null
-                   or lower(s.skuCode) like lower(concat('%', :keyword, '%'))
-                   or lower(s.name) like lower(concat('%', :keyword, '%')))
             """)
-    Page<InventorySectionSummary> findSectionSummaries(@Param("warehouseId") Long warehouseId,
-                                                       @Param("sectionId") Long sectionId,
-                                                       @Param("categoryId") Long categoryId,
-                                                       @Param("skuId") Long skuId,
-                                                       @Param("scoped") boolean scoped,
-                                                       @Param("warehouseIds") Collection<Long> warehouseIds,
-                                                       @Param("keyword") String keyword,
-            Pageable pageable);
+    List<InventorySectionSummary> findSectionSummariesBySkuIds(@Param("sectionId") Long sectionId,
+                                                               @Param("skuIds") Collection<Long> skuIds);
 
     @Query(value = """
             select new com.kb.wms.inventory.application.port.in.result.InventoryLotView(
