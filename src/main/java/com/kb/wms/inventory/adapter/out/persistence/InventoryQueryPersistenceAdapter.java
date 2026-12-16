@@ -27,6 +27,7 @@ import com.kb.wms.common.persistence.Keyset;
 import com.kb.wms.common.persistence.KeysetPager;
 import com.kb.wms.common.persistence.PageAdapter;
 import com.kb.wms.inventory.adapter.out.persistence.repository.InventoryLotJpaRepository;
+import com.kb.wms.inventory.adapter.out.persistence.repository.InventoryLowStockJpaRepository;
 import com.kb.wms.inventory.adapter.out.persistence.repository.InventorySkuSummaryJpaRepository;
 import com.kb.wms.inventory.adapter.out.persistence.repository.InventoryTransactionJpaRepository;
 import com.kb.wms.inventory.adapter.out.persistence.repository.LotJpaRepository;
@@ -57,6 +58,7 @@ public class InventoryQueryPersistenceAdapter implements InventoryQueryRepositor
 
     private final InventoryLotJpaRepository inventoryLotJpaRepository;
     private final InventorySkuSummaryJpaRepository inventorySkuSummaryJpaRepository;
+    private final InventoryLowStockJpaRepository inventoryLowStockJpaRepository;
     private final InventoryTransactionJpaRepository inventoryTransactionJpaRepository;
     private final LotJpaRepository lotJpaRepository;
 
@@ -303,10 +305,27 @@ public class InventoryQueryPersistenceAdapter implements InventoryQueryRepositor
     }
 
     @Override
-    public PageResult<LowStockItem> findLowStock(LowStockSearchCondition condition, PageCondition page) {
-        return PageAdapter.toPageResult(inventoryLotJpaRepository.findLowStock(condition.warehouseId(),
-                scoped(condition.warehouseIds()), scopeIds(condition.warehouseIds()), keyword(condition.keyword()),
-                PageAdapter.toPageable(page)), page);
+    public CursorResult<LowStockItem> findLowStock(LowStockSearchCondition condition, CursorCondition cursor) {
+        // 부족 행만 읽는다(ADR-040). 창고 하나의 부족 행은 수천 건이라 SKU를 조인해 정렬해도 싸다.
+        Map<String, Object> params = new HashMap<>();
+        StringBuilder jpql = new StringBuilder(
+                "from InventoryLowStockJpaEntity ls join ProductSkuJpaEntity s on s.skuId = ls.skuId where 1 = 1");
+        if (condition.warehouseId() != null) {
+            jpql.append(" and ls.warehouseId = :warehouseId");
+            params.put("warehouseId", condition.warehouseId());
+        }
+        if (scoped(condition.warehouseIds())) {
+            jpql.append(" and ls.warehouseId in :warehouseIds");
+            params.put("warehouseIds", scopeIds(condition.warehouseIds()));
+        }
+        String keyword = keyword(condition.keyword());
+        if (keyword != null) {
+            jpql.append(" and (lower(s.skuCode) like lower(concat('%', :keyword, '%'))"
+                    + " or lower(s.name) like lower(concat('%', :keyword, '%')))");
+            params.put("keyword", keyword);
+        }
+        return KeysetPager.page(entityManager, "s.skuId", jpql.toString(), params, cursor,
+                ids -> inventoryLowStockJpaRepository.findItems(condition.warehouseId(), ids), LowStockItem::skuId);
     }
 
     @Override

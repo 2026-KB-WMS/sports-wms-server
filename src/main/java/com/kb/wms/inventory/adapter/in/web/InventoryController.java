@@ -114,12 +114,12 @@ public class InventoryController {
             .build();
 
     /** 재고 부족 정렬 규칙. 기본은 부족 수량이 큰 순, 같으면 SKU 코드순. */
-    static final SortSpec LOW_STOCK_SORT = SortSpec.builder()
+    public static final SortSpec LOW_STOCK_SORT = SortSpec.builder()
             .field("skuCode", "s.skuCode")
             .field("skuName", "s.name")
             .field("safetyStockQuantity", "s.safetyStockQuantity")
-            .field("availableQuantity", "coalesce(a.available, 0L)")
-            .field("shortageQuantity", "(s.safetyStockQuantity - coalesce(a.available, 0L))")
+            .field("availableQuantity", "ls.availableQuantity")
+            .field("shortageQuantity", "ls.shortageQuantity")
             .defaultOrder("shortageQuantity", SortDirection.DESC)
             .defaultOrder("skuCode", SortDirection.ASC)
             .tieBreaker("s.skuId")
@@ -200,17 +200,17 @@ public class InventoryController {
     }
 
     @GetMapping("/api/v1/inventory/low-stock")
-    public ApiResponse<PageResponse<LowStockItemResponse>> getLowStock(
+    public ApiResponse<CursorResponse<LowStockItemResponse>> getLowStock(
             @AuthenticationPrincipal AuthenticatedUser principal,
             @RequestParam(required = false) Long warehouseId,
             @RequestParam(required = false) String keyword,
-            @RequestParam(required = false) Integer page,
             @RequestParam(required = false) Integer size,
-            @RequestParam(required = false) String sort) {
-        PageCondition pageCondition = PageCondition.of(page, size, sort, LOW_STOCK_SORT);
-        return ApiResponse.ok(PageResponse.of(
+            @RequestParam(required = false) String sort,
+            @RequestParam(required = false) String cursor) {
+        CursorCondition cursorCondition = CursorCondition.of(size, sort, cursor, LOW_STOCK_SORT);
+        return ApiResponse.ok(CursorResponse.of(
                 inventoryQueryUseCase.getLowStock(LowStockSearchCondition.unscoped(warehouseId, keyword),
-                        pageCondition, principal),
+                        cursorCondition, principal),
                 LowStockItemResponse::from));
     }
 

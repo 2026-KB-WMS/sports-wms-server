@@ -19,7 +19,8 @@ import lombok.RequiredArgsConstructor;
  *
  * <p>차이는 트랜잭션 동안 모아 두었다가 커밋 직전에 (sku_id, warehouse_id) 순서로 한 번씩 반영한다.
  * 바로 반영하면 여러 SKU를 다루는 두 트랜잭션이 합계 행을 서로 다른 순서로 잠가 데드락이 날 수 있다.
- * 합계 행은 잠금 순서의 맨 끝(구역 → 로트 → 재고 행 → 합계)이고, 커밋까지 잠깐만 잡힌다.
+ * 합계 행은 잠금 순서의 맨 끝(구역 → 로트 → 재고 행 → SKU → 합계 → 재고 부족)이고, 커밋까지 잠깐만 잡힌다.
+ * 가용 수량이 바뀐 (SKU, 창고)는 반영한 뒤 재고 부족 테이블도 다시 계산한다(ADR-040).
  */
 @Component
 @RequiredArgsConstructor
@@ -40,6 +41,7 @@ public class InventorySkuSummaryRecorder {
 
     private final JdbcTemplate jdbcTemplate;
     private final EntityManager entityManager;
+    private final InventoryLowStockRecorder lowStockRecorder;
 
     /** 재고 행 하나가 합계에 보태는 값. 가용은 품질·로트 상태가 모두 AVAILABLE일 때만 센다(조회 쿼리와 같은 기준). */
     public static Delta contribution(long onHand, long allocated, QualityStatus quality, boolean lotAvailable) {
@@ -60,6 +62,7 @@ public class InventorySkuSummaryRecorder {
         Key key = new Key(skuId, warehouseId);
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
             apply(key, delta);
+            refreshLowStock(key, delta);
             return;
         }
         pending().merge(key, delta, Delta::plus);
@@ -74,7 +77,10 @@ public class InventorySkuSummaryRecorder {
         }
         // 다른 행의 변경을 먼저 내보내, 합계 행이 이 트랜잭션에서 마지막으로 잠기게 한다.
         entityManager.flush();
+        // 안전 재고를 바꾸는 트랜잭션과 잠금 순서를 맞추려고 SKU 행을 합계보다 먼저 잠근다(ADR-040).
+        lowStockRecorder.lockSkus(pending.keySet().stream().map(Key::skuId).distinct().toList());
         pending.forEach(this::apply);
+        pending.forEach(this::refreshLowStock);
         pending.clear();
     }
 
@@ -98,6 +104,12 @@ public class InventorySkuSummaryRecorder {
             return created;
         }
         return pending;
+    }
+
+    private void refreshLowStock(Key key, Delta d) {
+        if (d.available() != 0) {
+            lowStockRecorder.refresh(key.skuId(), key.warehouseId());
+        }
     }
 
     private void apply(Key key, Delta d) {

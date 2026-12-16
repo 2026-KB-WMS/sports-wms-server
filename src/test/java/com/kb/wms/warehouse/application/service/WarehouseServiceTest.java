@@ -36,6 +36,7 @@ import com.kb.wms.warehouse.application.port.out.StockPresencePort;
 import com.kb.wms.warehouse.application.port.out.WarehouseMemberRepository;
 import com.kb.wms.warehouse.application.port.out.WarehouseRepository;
 import com.kb.wms.warehouse.application.port.out.WarehouseSectionRepository;
+import com.kb.wms.warehouse.application.port.out.LowStockRefreshPort;
 import com.kb.wms.warehouse.application.port.out.WarehouseUsagePort;
 import com.kb.wms.warehouse.domain.entity.Warehouse;
 import com.kb.wms.warehouse.domain.entity.WarehouseMember;
@@ -57,6 +58,9 @@ class WarehouseServiceTest {
     private StockPresencePort stockPresencePort;
     @Mock
     private WarehouseUsagePort warehouseUsagePort;
+
+    @Mock
+    private LowStockRefreshPort lowStockRefreshPort;
     @Mock
     private LocationCodeIssuer locationCodeIssuer;
 

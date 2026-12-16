@@ -86,7 +86,7 @@ class InventoryPersistenceAdapterTest {
 
     private static final CursorCondition SECTION_PAGE = TestPages.firstCursor(TestPages.order("ws.sectionCode", SortDirection.ASC), TestPages.order("ws.sectionId", SortDirection.ASC), TestPages.order("s.skuId", SortDirection.ASC));
 
-    private static final PageCondition LOW_PAGE = TestPages.firstPage(TestPages.order("(s.safetyStockQuantity - coalesce(a.available, 0L))", SortDirection.DESC), TestPages.order("s.skuCode", SortDirection.ASC), TestPages.order("s.skuId", SortDirection.ASC));
+    private static final CursorCondition LOW_PAGE = TestPages.firstCursor(TestPages.order("ls.shortageQuantity", SortDirection.DESC), TestPages.order("s.skuCode", SortDirection.ASC), TestPages.order("s.skuId", SortDirection.ASC));
 
     private static final CursorCondition SKU_PAGE = TestPages.firstCursor(TestPages.order("s.skuCode", SortDirection.ASC), TestPages.order("s.skuId", SortDirection.ASC));
 
@@ -102,6 +102,7 @@ class InventoryPersistenceAdapterTest {
     @Autowired private WarehouseSectionJpaRepository warehouseSectionJpaRepository;
     @Autowired private EntityManager entityManager;
     @Autowired private InventorySkuSummaryRecorder summaryRecorder;
+    @Autowired private InventoryLowStockRecorder lowStockRecorder;
 
     private Long skuA;
     private Long skuB;
@@ -142,6 +143,8 @@ class InventoryPersistenceAdapterTest {
         entityManager.flush();
         // SKU×창고 합계는 커밋 직전에 반영되는데 이 테스트는 롤백되므로 직접 반영한다.
         summaryRecorder.applyPending();
+        // SKU·창고를 서비스 없이 직접 넣어서, 재고가 없는 SKU의 부족 행은 여기서 만든다
+        lowStockRecorder.refresh(null, null);
         entityManager.clear();
     }
 
@@ -420,12 +423,15 @@ class InventoryPersistenceAdapterTest {
         assertThat(inventoryQueryRepository.findTransactions(new InventoryTransactionSearchCondition(
                 null, null, null, null, null, null, null, null, null, null, List.of()))).isEmpty();
 
-        // 안전 재고 미만: 담당 창고2만 보면 SKU-A 가용 30 < 50 (부족 20), 창고1 재고는 합산되지 않는다
-        assertThat(inventoryQueryRepository.findLowStock(new LowStockSearchCondition(null, null, List.of(warehouse2)), LOW_PAGE).items())
+        // 안전 재고 미만: 창고2는 SKU-A 가용 30 < 50 (부족 20), 창고1 재고는 합산되지 않는다
+        assertThat(inventoryQueryRepository.findLowStock(new LowStockSearchCondition(warehouse2, null, List.of(warehouse2)), LOW_PAGE).items())
                 .extracting(LowStockItem::skuCode, LowStockItem::availableQuantity)
                 .containsExactly(
                         org.assertj.core.groups.Tuple.tuple("SKU-A", 30L),
                         org.assertj.core.groups.Tuple.tuple("SKU-B", 0L));
+        // 담당하지 않는 창고를 고르면 비어 있다
+        assertThat(inventoryQueryRepository.findLowStock(new LowStockSearchCondition(warehouse1, null, List.of(warehouse2)), LOW_PAGE).items())
+                .isEmpty();
     }
 
     @Test
@@ -457,24 +463,31 @@ class InventoryPersistenceAdapterTest {
     }
 
     @Test
-    @DisplayName("안전 재고 미만 목록은 페이지 크기만큼 자르고 전체 건수를 세며, 부족 수량 오름차순 정렬도 된다")
-    void lowStock_paging() {
+    @DisplayName("안전 재고 미만 목록은 커서로 다음·이전 페이지를 넘기고, 부족 수량 오름차순 정렬도 된다")
+    void lowStock_cursorPaging() {
         // 창고2: SKU-A 부족 20, SKU-B 부족 10 (기본 정렬은 부족 수량 내림차순)
-        PageCondition first = new PageCondition(1, 1, LOW_PAGE.orders());
-        PageCondition second = new PageCondition(2, 1, LOW_PAGE.orders());
-        PageCondition shortageAsc = TestPages.firstPage(
-                TestPages.order("(s.safetyStockQuantity - coalesce(a.available, 0L))", SortDirection.ASC),
-                TestPages.order("s.skuId", SortDirection.ASC));
-
+        CursorCondition first = CursorCondition.of(1, null, null, InventoryController.LOW_STOCK_SORT);
         var page1 = inventoryQueryRepository.findLowStock(LowStockSearchCondition.unscoped(warehouse2, null), first);
-        var page2 = inventoryQueryRepository.findLowStock(LowStockSearchCondition.unscoped(warehouse2, null), second);
-        var asc = inventoryQueryRepository.findLowStock(LowStockSearchCondition.unscoped(warehouse2, null), shortageAsc);
+        var page2 = inventoryQueryRepository.findLowStock(LowStockSearchCondition.unscoped(warehouse2, null),
+                CursorCondition.of(1, null, page1.nextCursor(), InventoryController.LOW_STOCK_SORT));
+        var back = inventoryQueryRepository.findLowStock(LowStockSearchCondition.unscoped(warehouse2, null),
+                CursorCondition.of(1, null, page2.prevCursor(), InventoryController.LOW_STOCK_SORT));
+        var asc = inventoryQueryRepository.findLowStock(LowStockSearchCondition.unscoped(warehouse2, null),
+                CursorCondition.of(20, "shortageQuantity,asc", null, InventoryController.LOW_STOCK_SORT));
 
         assertThat(page1.items()).extracting(LowStockItem::skuCode).containsExactly("SKU-A");
         assertThat(page2.items()).extracting(LowStockItem::skuCode).containsExactly("SKU-B");
-        assertThat(page1.totalElements()).isEqualTo(2);
-        assertThat(page1.totalPages()).isEqualTo(2);
+        assertThat(page2.nextCursor()).isNull();
+        assertThat(back.items()).extracting(LowStockItem::skuCode).containsExactly("SKU-A");
         assertThat(asc.items()).extracting(LowStockItem::skuCode).containsExactly("SKU-B", "SKU-A");
+    }
+
+    @Test
+    @DisplayName("안전 재고 미만 목록은 모든 정렬에서 커서로 끝까지 갔다가 처음으로 돌아온다")
+    void lowStock_cursorWalkEverySort() {
+        TestPages.assertCursorWalk(InventoryController.LOW_STOCK_SORT, 2,
+                cursor -> inventoryQueryRepository.findLowStock(LowStockSearchCondition.unscoped(warehouse2, null), cursor),
+                LowStockItem::skuId);
     }
 
     @Test

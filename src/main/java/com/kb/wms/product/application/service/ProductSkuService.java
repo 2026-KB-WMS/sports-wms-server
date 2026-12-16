@@ -33,6 +33,7 @@ import com.kb.wms.product.application.port.out.OptionGroupRepository;
 import com.kb.wms.product.application.port.out.OptionValueRepository;
 import com.kb.wms.product.application.port.out.ProductRepository;
 import com.kb.wms.product.application.port.out.ProductSkuRepository;
+import com.kb.wms.product.application.port.out.LowStockRefreshPort;
 import com.kb.wms.product.application.port.out.ProductUsagePort;
 import com.kb.wms.product.application.port.out.SkuOptionValueRepository;
 import com.kb.wms.product.application.port.out.SkuPriceHistoryRepository;
@@ -71,6 +72,7 @@ public class ProductSkuService implements ProductSkuUseCase {
     private final BrandRepository brandRepository;
     private final CategoryRepository categoryRepository;
     private final ProductUsagePort productUsagePort;
+    private final LowStockRefreshPort lowStockRefreshPort;
     private final SkuPriceHistoryRepository skuPriceHistoryRepository;
     private final CategoryOptionResolver categoryOptionResolver;
     private final OptionSelectionResolver optionSelectionResolver;
@@ -110,6 +112,7 @@ public class ProductSkuService implements ProductSkuUseCase {
         for (OptionValue option : options) {
             skuOptionValueRepository.save(SkuOptionValue.connect(saved.getSkuId(), option.getOptionValueId()));
         }
+        lowStockRefreshPort.refreshSku(saved.getSkuId());
         return saved;
     }
 
@@ -187,6 +190,9 @@ public class ProductSkuService implements ProductSkuUseCase {
         sku.update(command.skuName(), command.barcode(), command.weight(), command.currentPurchasePrice(),
                 command.currentSupplyPrice(), command.safetyStockQuantity());
         ProductSku saved = productSkuRepository.save(sku);
+        if (command.safetyStockQuantity() != null) {
+            lowStockRefreshPort.refreshSku(saved.getSkuId());
+        }
 
         boolean priceChanged = previousPurchasePrice.compareTo(saved.getCurrentPurchasePrice()) != 0
                 || previousSupplyPrice.compareTo(saved.getCurrentSupplyPrice()) != 0;
@@ -265,7 +271,9 @@ public class ProductSkuService implements ProductSkuUseCase {
             }
             sku.deactivate();
         }
-        return productSkuRepository.save(sku);
+        ProductSku saved = productSkuRepository.save(sku);
+        lowStockRefreshPort.refreshSku(saved.getSkuId());
+        return saved;
     }
 
     /** 옵션이 없는 기존 SKU에 한 번만 연결한다. 등록할 때와 같은 검증(카테고리 지정·필수 그룹·조합 중복)을 거친다. */

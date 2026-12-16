@@ -34,6 +34,7 @@ import com.kb.wms.product.application.port.out.CategoryRepository;
 import com.kb.wms.product.application.port.out.ProductRepository;
 import com.kb.wms.product.application.port.out.ProductSkuRepository;
 import com.kb.wms.product.application.port.out.ProductSpecRepository;
+import com.kb.wms.product.application.port.out.LowStockRefreshPort;
 import com.kb.wms.product.application.port.out.ProductUsagePort;
 import com.kb.wms.product.domain.entity.Brand;
 import com.kb.wms.product.domain.entity.Category;
@@ -56,6 +57,9 @@ class ProductServiceTest {
     private ProductSkuRepository productSkuRepository;
     @Mock
     private ProductUsagePort productUsagePort;
+
+    @Mock
+    private LowStockRefreshPort lowStockRefreshPort;
     @Mock
     private ProductSpecRepository productSpecRepository;
     @Mock
