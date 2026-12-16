@@ -24,17 +24,19 @@ const TARGET = __ENV.TARGET;
 const SIZE = Number(__ENV.SIZE || 50);
 const RELOGIN_MS = 50 * 60 * 1000;
 
-// 필터 값이 'sku'면 setup에서 모은 SKU ID 중 하나를 쓴다.
+// 필터 값이 'sku'면 setup에서 모은 SKU ID 중 하나를, 'section'이면 setup에서 정한 구역 ID를 쓴다.
 // 이름, 경로, 페이징 여부, 변형 목록. 변형은 [이름, 필터]
 const TARGETS = {
   inventory: { path: '/inventory', paged: true, variants: [
     ['all', {}], ['deep', {}], ['warehouse', { warehouseId: 1 }], ['sku', { skuId: 'sku' }], ['keyword', { keyword: 'PERF-S00001' }]] },
+  // 창고·구역이 필수다(#398). 구역은 setup에서 창고 1의 구역 중 하나로 정한다
   'by-section': { path: '/inventory/by-section', paged: true, variants: [
-    ['all', {}], ['deep', {}], ['warehouse', { warehouseId: 1 }], ['sku', { skuId: 'sku' }]] },
+    ['section', { warehouseId: 1, sectionId: 'section' }], ['section-sku', { warehouseId: 1, sectionId: 'section', skuId: 'sku' }]] },
   'by-lot': { path: '/inventory/by-lot', paged: true, variants: [
     ['all', {}], ['deep', {}], ['warehouse', { warehouseId: 1 }], ['sku', { skuId: 'sku' }]] },
-  'low-stock': { path: '/inventory/low-stock', paged: false, variants: [
-    ['all', {}], ['warehouse', { warehouseId: 1 }]] },
+  // 창고가 필수이고 페이징된다(#397)
+  'low-stock': { path: '/inventory/low-stock', paged: true, variants: [
+    ['warehouse', { warehouseId: 1 }], ['warehouse2', { warehouseId: 2 }]] },
   transactions: { path: '/inventory/transactions', paged: true, variants: [
     ['all', {}], ['deep', {}], ['warehouse', { warehouseId: 1 }], ['sku', { skuId: 'sku' }], ['type', { transactionType: 'INBOUND' }]] },
   orders: { path: '/orders', paged: true, variants: [
@@ -144,7 +146,13 @@ export function setup() {
     deepPage = Math.max(1, Math.floor(totalPages * 0.8));
     console.log(`${cfg.path}: 총 ${res.json('data.pageInfo.totalElements')}건, ${totalPages}페이지(size=${SIZE}), deep=${deepPage}페이지`);
   }
-  return { skuIds, deepPage };
+  let sectionId = null;
+  if (cfg.variants.some(([, f]) => Object.values(f).includes('section'))) {
+    const res = http.get(`${BASE}/warehouses/1/sections`, auth(token));
+    if (res.status !== 200) fail(`구역 조회 실패 ${res.status}`);
+    sectionId = res.json('data.items')[0].sectionId;
+  }
+  return { skuIds, deepPage, sectionId };
 }
 
 export function serverMetrics() {
@@ -168,7 +176,8 @@ export default function (data) {
   const [name, filter] = cfg.variants[Math.floor(Math.random() * cfg.variants.length)];
   const params = { ...periodParams(cfg.path) };
   for (const [k, v] of Object.entries(filter)) {
-    params[k] = v === 'sku' ? data.skuIds[Math.floor(Math.random() * data.skuIds.length)] : v;
+    params[k] = v === 'sku' ? data.skuIds[Math.floor(Math.random() * data.skuIds.length)]
+      : v === 'section' ? data.sectionId : v;
   }
   if (cfg.paged) {
     params.size = SIZE;
