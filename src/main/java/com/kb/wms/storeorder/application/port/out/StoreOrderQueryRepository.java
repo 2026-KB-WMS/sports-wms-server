@@ -3,8 +3,8 @@ package com.kb.wms.storeorder.application.port.out;
 import java.util.List;
 import java.util.Optional;
 
-import com.kb.wms.common.paging.PageCondition;
-import com.kb.wms.common.paging.PageResult;
+import com.kb.wms.common.paging.CursorCondition;
+import com.kb.wms.common.paging.CursorResult;
 import com.kb.wms.storeorder.application.port.in.query.StoreOrderSearchCondition;
 import com.kb.wms.storeorder.application.port.in.result.StoreOrderLineView;
 import com.kb.wms.storeorder.application.port.in.result.StoreOrderSummary;
@@ -20,7 +20,8 @@ import com.kb.wms.storeorder.application.port.in.result.StoreOrderView;
 public interface StoreOrderQueryRepository {
 
     /** 요청 일시 내림차순, 발주 ID 내림차순. 조건이 null이면 해당 조건은 무시한다. */
-    PageResult<StoreOrderSummary> search(StoreOrderSearchCondition condition, PageCondition page);
+    /** 커서 페이징(ADR-032 개정, #421). 전체 건수를 세지 않는다. */
+    CursorResult<StoreOrderSummary> search(StoreOrderSearchCondition condition, CursorCondition cursor);
 
     Optional<StoreOrderView> findView(Long storeOrderId);
 

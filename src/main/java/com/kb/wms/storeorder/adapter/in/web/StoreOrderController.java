@@ -17,11 +17,11 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.kb.wms.common.security.AuthenticatedUser;
-import com.kb.wms.common.paging.PageCondition;
 import com.kb.wms.common.paging.SortDirection;
+import com.kb.wms.common.paging.CursorCondition;
 import com.kb.wms.common.paging.SortSpec;
 import com.kb.wms.common.response.ApiResponse;
-import com.kb.wms.common.response.PageResponse;
+import com.kb.wms.common.response.CursorResponse;
 import com.kb.wms.storeorder.adapter.in.web.dto.request.StoreOrderAssignRequest;
 import com.kb.wms.storeorder.adapter.in.web.dto.request.StoreOrderCancelRequest;
 import com.kb.wms.storeorder.adapter.in.web.dto.request.StoreOrderReasonRequest;
@@ -64,15 +64,16 @@ import lombok.RequiredArgsConstructor;
 public class StoreOrderController {
 
     /** 목록 정렬 규칙. 기본은 요청 일시 최신순. 진행 단계(progressStage)는 저장 값이 아니라 정렬할 수 없다. */
-    private static final SortSpec LIST_SORT = SortSpec.builder()
+    /** 저장소 테스트가 정렬 필드마다 커서를 확인하려고 공개한다. 항목 수·합계는 상관 하위 쿼리다(#421). */
+    public static final SortSpec LIST_SORT = SortSpec.builder()
             .field("requestedAt", "o.requestedAt")
-            .field("requestedDeliveryAt", "o.requestedDeliveryAt")
+            .field("requestedDeliveryAt", "coalesce(o.requestedDeliveryAt, {ts '1970-01-01 00:00:00'})")
             .field("status", "o.status")
             .field("orderNo", "o.orderNo")
             .field("storeName", "s.name")
-            .field("warehouseName", "w.name")
-            .field("lineCount", "count(l)")
-            .field("totalAmount", "sum(l.requestedQuantity * l.requestedUnitSupplyPrice)")
+            .field("warehouseName", "coalesce(w.name, '')")
+            .field("lineCount", "(select count(l) from StoreOrderLineJpaEntity l where l.storeOrderId = o.storeOrderId)")
+            .field("totalAmount", "(select sum(l.requestedQuantity * l.requestedUnitSupplyPrice) from StoreOrderLineJpaEntity l where l.storeOrderId = o.storeOrderId)")
             .defaultOrder("requestedAt", SortDirection.DESC)
             .tieBreaker("o.storeOrderId")
             .build();
@@ -91,25 +92,25 @@ public class StoreOrderController {
     }
 
     @GetMapping
-    public ApiResponse<PageResponse<StoreOrderListItemResponse>> getStoreOrders(
+    public ApiResponse<CursorResponse<StoreOrderListItemResponse>> getStoreOrders(
             @RequestParam(required = false) StoreOrderStatus status,
             @RequestParam(required = false) Long storeId,
             @RequestParam(required = false) Long warehouseId,
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime requestedFrom,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime requestedTo,
-            @RequestParam(required = false) Integer page,
             @RequestParam(required = false) Integer size,
-            @RequestParam(required = false) String sort) {
-        PageCondition pageCondition = PageCondition.of(page, size, sort, LIST_SORT);
-        return ApiResponse.ok(PageResponse.of(
+            @RequestParam(required = false) String sort,
+            @RequestParam(required = false) String cursor) {
+        CursorCondition cursorCondition = CursorCondition.of(size, sort, cursor, LIST_SORT);
+        return ApiResponse.ok(CursorResponse.of(
                 storeOrderUseCase.getStoreOrders(StoreOrderSearchCondition.unscoped(
-                        status, storeId, warehouseId, keyword, requestedFrom, requestedTo), pageCondition),
+                        status, storeId, warehouseId, keyword, requestedFrom, requestedTo), cursorCondition),
                 StoreOrderListItemResponse::from));
     }
 
     @GetMapping("/my")
-    public ApiResponse<PageResponse<StoreOrderListItemResponse>> getMyStoreOrders(
+    public ApiResponse<CursorResponse<StoreOrderListItemResponse>> getMyStoreOrders(
             @AuthenticationPrincipal AuthenticatedUser principal,
             @RequestParam(required = false) StoreOrderStatus status,
             @RequestParam(required = false) Long storeId,
@@ -117,13 +118,13 @@ public class StoreOrderController {
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime requestedFrom,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime requestedTo,
-            @RequestParam(required = false) Integer page,
             @RequestParam(required = false) Integer size,
-            @RequestParam(required = false) String sort) {
-        PageCondition pageCondition = PageCondition.of(page, size, sort, LIST_SORT);
-        return ApiResponse.ok(PageResponse.of(
+            @RequestParam(required = false) String sort,
+            @RequestParam(required = false) String cursor) {
+        CursorCondition cursorCondition = CursorCondition.of(size, sort, cursor, LIST_SORT);
+        return ApiResponse.ok(CursorResponse.of(
                 storeOrderUseCase.getMyStoreOrders(StoreOrderSearchCondition.unscoped(
-                        status, storeId, warehouseId, keyword, requestedFrom, requestedTo), pageCondition, principal),
+                        status, storeId, warehouseId, keyword, requestedFrom, requestedTo), cursorCondition, principal),
                 StoreOrderListItemResponse::from));
     }
 

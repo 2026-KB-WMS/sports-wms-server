@@ -27,10 +27,10 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import com.kb.wms.common.documentno.DocumentNoIssuer;
 import com.kb.wms.common.documentno.DocumentNoType;
-import com.kb.wms.common.paging.PageResult;
+import com.kb.wms.common.paging.CursorResult;
 import com.kb.wms.common.paging.TestPages;
 import com.kb.wms.common.paging.SortDirection;
-import com.kb.wms.common.paging.PageCondition;
+import com.kb.wms.common.paging.CursorCondition;
 import com.kb.wms.common.exception.BusinessException;
 import com.kb.wms.common.security.AuthenticatedUser;
 import com.kb.wms.common.security.UserRole;
@@ -73,7 +73,7 @@ class StoreOrderServiceTest {
     private static final java.time.LocalDateTime P_FROM = java.time.LocalDateTime.of(2026, 10, 1, 0, 0);
     private static final java.time.LocalDateTime P_TO = java.time.LocalDateTime.of(2026, 10, 31, 23, 59, 59);
 
-    private static final PageCondition PAGE = TestPages.firstPage(
+    private static final CursorCondition PAGE = TestPages.firstCursor(
             TestPages.order("id", SortDirection.DESC));
 
     // 발주 5번 사용자가 지점 1에서 만든 요청 발주의 작성자(점주)
@@ -285,7 +285,7 @@ class StoreOrderServiceTest {
     @DisplayName("목록은 최근 출고 상태와 진행 단계를 함께 채운다")
     void getStoreOrders_fillsProgressStage() {
         StoreOrderSearchCondition condition = condition(null, null, null, null);
-        when(storeOrderQueryRepository.search(condition, PAGE)).thenReturn(TestPages.resultOf(List.of(
+        when(storeOrderQueryRepository.search(condition, PAGE)).thenReturn(TestPages.cursorResultOf(List.of(
                 summary(1L, StoreOrderStatus.REQUESTED, 0),
                 summary(2L, StoreOrderStatus.ASSIGNED, 1),
                 summary(3L, StoreOrderStatus.COMPLETED, 1))));
@@ -304,20 +304,19 @@ class StoreOrderServiceTest {
 
 
     @Test
-    @DisplayName("목록은 저장소의 페이지 정보(전체 건수·정렬)를 그대로 유지한다")
-    void getStoreOrders_keepsPageInfo() {
+    @DisplayName("목록은 저장소의 커서 정보(크기·정렬·다음·이전 커서)를 그대로 유지한다")
+    void getStoreOrders_keepsCursorInfo() {
         StoreOrderSearchCondition condition = condition(null, null, null, null);
-        PageCondition second = new PageCondition(2, 1, PAGE.orders());
-        when(storeOrderQueryRepository.search(condition, second))
-                .thenReturn(PageResult.of(List.of(summary(2L, StoreOrderStatus.ASSIGNED, 0)), second, 3));
+        when(storeOrderQueryRepository.search(condition, PAGE)).thenReturn(new CursorResult<>(
+                List.of(summary(2L, StoreOrderStatus.ASSIGNED, 0)), 1, "id,desc", "next-c", "prev-c"));
 
-        PageResult<StoreOrderListItem> result = storeOrderService.getStoreOrders(condition, second);
+        CursorResult<StoreOrderListItem> result = storeOrderService.getStoreOrders(condition, PAGE);
 
         assertThat(result.items()).extracting(item -> item.summary().storeOrderId()).containsExactly(2L);
-        assertThat(result.page()).isEqualTo(2);
         assertThat(result.size()).isEqualTo(1);
-        assertThat(result.totalElements()).isEqualTo(3);
-        assertThat(result.totalPages()).isEqualTo(3);
+        assertThat(result.sort()).isEqualTo("id,desc");
+        assertThat(result.nextCursor()).isEqualTo("next-c");
+        assertThat(result.prevCursor()).isEqualTo("prev-c");
     }
 
     // ---------- getMyStoreOrders ----------
@@ -330,8 +329,8 @@ class StoreOrderServiceTest {
                 null, null, null, null, P_FROM, P_TO, List.of(1L, 2L), null);
         StoreOrderSearchCondition managerScope = new StoreOrderSearchCondition(
                 null, null, null, null, P_FROM, P_TO, null, List.of(3L));
-        when(storeOrderQueryRepository.search(ownerScope, PAGE)).thenReturn(TestPages.resultOf(List.of(summary(1L, StoreOrderStatus.REQUESTED, 0))));
-        when(storeOrderQueryRepository.search(managerScope, PAGE)).thenReturn(TestPages.resultOf(List.of(summary(2L, StoreOrderStatus.ASSIGNED, 0))));
+        when(storeOrderQueryRepository.search(ownerScope, PAGE)).thenReturn(TestPages.cursorResultOf(List.of(summary(1L, StoreOrderStatus.REQUESTED, 0))));
+        when(storeOrderQueryRepository.search(managerScope, PAGE)).thenReturn(TestPages.cursorResultOf(List.of(summary(2L, StoreOrderStatus.ASSIGNED, 0))));
 
         AuthenticatedUser storeOwner = new AuthenticatedUser(5L, UserRole.STORE_OWNER, List.of(), List.of(1L, 2L));
         assertThat(storeOrderService.getMyStoreOrders(none, PAGE, storeOwner).items())
@@ -343,8 +342,8 @@ class StoreOrderServiceTest {
     @Test
     @DisplayName("내 발주 목록: 담당 지점·창고를 필터로 지정하면 추가 범위 없이 그 조건으로만 조회한다")
     void getMyStoreOrders_specifiedFilterWithinScope() {
-        when(storeOrderQueryRepository.search(condition(1L, null, null, null), PAGE)).thenReturn(TestPages.resultOf(List.of()));
-        when(storeOrderQueryRepository.search(condition(null, 3L, null, null), PAGE)).thenReturn(TestPages.resultOf(List.of()));
+        when(storeOrderQueryRepository.search(condition(1L, null, null, null), PAGE)).thenReturn(TestPages.cursorResultOf(List.of()));
+        when(storeOrderQueryRepository.search(condition(null, 3L, null, null), PAGE)).thenReturn(TestPages.cursorResultOf(List.of()));
 
         assertThat(storeOrderService.getMyStoreOrders(condition(1L, null, null, null), PAGE, owner(5L, 1L)).items()).isEmpty();
         assertThat(storeOrderService.getMyStoreOrders(condition(null, 3L, null, null), PAGE, manager(7L, 3L)).items()).isEmpty();

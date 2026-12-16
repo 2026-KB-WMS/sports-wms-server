@@ -41,7 +41,7 @@ const TARGETS = {
     ['warehouse', { warehouseId: 1 }], ['warehouse2', { warehouseId: 2 }]] },
   transactions: { path: '/inventory/transactions', paged: true, variants: [
     ['all', {}], ['deep', {}], ['warehouse', { warehouseId: 1 }], ['sku', { skuId: 'sku' }], ['type', { transactionType: 'INBOUND' }]] },
-  orders: { path: '/orders', paged: true, variants: [
+  orders: { path: '/orders', cursor: true, variants: [
     ['all', {}], ['status', { status: 'REQUESTED' }], ['warehouse', { warehouseId: 1 }]] },
   outbounds: { path: '/outbounds', cursor: true, variants: [
     ['all', {}], ['status', { status: 'PICKING' }], ['warehouse', { warehouseId: 1 }]] },

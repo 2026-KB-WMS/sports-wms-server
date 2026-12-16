@@ -14,7 +14,7 @@
 구현하면서 정한 규칙과 Notion 명세와의 알려진 차이를 적는다. 달라진 점은 이 목록에 추가한다.
 
 - Notion 상태 컬럼은 "시작 전"이다.
-- Notion 명세의 `pageInfo`(`page`·`size`)와 일반 `NOT_FOUND`는 현재 구현 기준과 다름 → conventions.md 기준을 따른다. 목록 API(`GET /orders`, `GET /orders/my`)는 `page`·`size`·`sort`와 `data.pageInfo`를 지원한다([ADR-032](../adr/032-pagination-and-sorting.md), 공통 규칙은 [conventions.md](conventions.md)). 404는 도메인 전용 코드를 쓴다(`STORE_ORDER_NOT_FOUND`. 지점·창고·SKU는 각 도메인 코드).
+- Notion 명세의 `pageInfo`(`page`·`size`)와 일반 `NOT_FOUND`는 현재 구현 기준과 다름 → conventions.md 기준을 따른다. 목록 API(`GET /orders`, `GET /orders/my`)는 **커서 페이징**이다(2026-12-16, #421): `size`·`sort`·`cursor`를 받고 `data.cursorInfo`를 돌려주며 전체 건수와 페이지 번호는 없다([ADR-032](../adr/032-pagination-and-sorting.md), 공통 규칙은 [conventions.md](conventions.md)). 404는 도메인 전용 코드를 쓴다(`STORE_ORDER_NOT_FOUND`. 지점·창고·SKU는 각 도메인 코드).
 - 인증·인가는 #170에서 적용했다. 처리 사용자는 토큰 주체이며 `userId` 쿼리 파라미터는 받지 않는다. 역할은 보안 설정이, 담당 지점·창고 범위(등록은 요청 지점, 단건·상세는 점주의 담당 지점 또는 창고 관리자의 배정 창고, 보류·재개·부분 종결은 배정 창고)와 취소의 작성자·상태별 권한(승인 전은 작성자 점주만, 승인 이후는 본사만)은 서비스가 검사한다. 창고가 아직 배정되지 않은 발주는 창고 관리자에게 403이다.
 - 모든 상태 변경과 사유는 `StatusHistory`에 기록한다. 응답의 `statusReason`과 `details.statusHistory`는 이 이력에서 읽는다(선행 이슈 #116).
 - 출고·할당 의존 동작은 출고 연동 포트(`StoreOrderOutboundPort`)로 정의했고 출고 도메인 구현(#143)에서 실제 어댑터로 완성했다. 출고 도메인 구현 전에는 `latestOutboundStatus`가 `null`, `outbounds`가 빈 배열이었고 진행 중 출고·피킹 시작 검사가 "없음"으로 통과했지만, 지금은 실제 출고 상태를 보여 주고 `ORDER_IN_PICKING`·`OUTBOUND_IN_PROGRESS`·`ORDER_IN_FULFILLMENT` 검사가 동작하며 승인 후 취소는 할당 해제·`READY` 출고 취소를 수행한다(`releasedAllocationCount`, `canceledOutboundCount`).
@@ -85,17 +85,17 @@
 ## GET /orders (P1)
 
 - 권한: HQ_ADMIN만. 점주·창고 관리자는 `GET /orders/my`를 쓴다(403).
-- Query: `status`(REQUESTED/APPROVED/ASSIGNED/ON_HOLD/COMPLETED/CANCELED/REJECTED), `storeId`, `warehouseId`, `keyword`(주문 번호·지점명 부분 일치), `requestedFrom`, `requestedTo`(ISO-8601, 양 끝 포함: `>= requestedFrom`, `<= requestedTo`), `page`, `size`, `sort`.
+- Query: `status`(REQUESTED/APPROVED/ASSIGNED/ON_HOLD/COMPLETED/CANCELED/REJECTED), `storeId`, `warehouseId`, `keyword`(주문 번호·지점명 부분 일치), `requestedFrom`, `requestedTo`(ISO-8601, 양 끝 포함: `>= requestedFrom`, `<= requestedTo`), `size`, `sort`, `cursor`. 다음·이전 페이지는 `cursorInfo.nextCursor`·`prevCursor`를 `cursor`로 보낸다.
 - **기간 필수**: `requestedFrom`와 `requestedTo`를 모두 보내야 하고 범위는 최대 92일이다(`requestedTo` > `requestedFrom` + 92일이면 400 `VALIDATION_ERROR`). 면제: `status`가 `REQUESTED`·`APPROVED`·`ASSIGNED`·`ON_HOLD`. 총 건수 계산을 인덱스 범위 스캔으로 끝내기 위한 규칙이다([ADR-032](../adr/032-pagination-and-sorting.md)).
-- 정렬: 기본은 `requestedAt` 내림차순(같으면 `storeOrderId` 내림차순). `sort` 가능 필드: `requestedAt`, `requestedDeliveryAt`, `status`, `orderNo`, `storeName`, `warehouseName`, `lineCount`, `totalAmount`. 진행 단계(`progressStage`)는 저장 값이 아니라 정렬할 수 없다. 응답은 `data.items`와 `data.pageInfo`.
+- 정렬: 기본은 `requestedAt` 내림차순(같으면 `storeOrderId` 내림차순). `sort` 가능 필드: `requestedAt`, `requestedDeliveryAt`, `status`, `orderNo`, `storeName`, `warehouseName`, `lineCount`, `totalAmount`. 진행 단계(`progressStage`)는 저장 값이 아니라 정렬할 수 없다. 희망 납기가 없는 발주는 `requestedDeliveryAt` 정렬에서 가장 이른 값처럼, 창고 배정 전 발주는 `warehouseName` 정렬에서 빈 문자열처럼 놓인다. 응답은 `data.items`와 `data.cursorInfo`.
 - 응답 항목: `storeOrderId, orderNo, storeId, storeName, warehouseId, warehouseName, status, progressStage, requestedAt, requestedDeliveryAt, lineCount, totalAmount, latestOutboundStatus`
-- 에러: 400(`status` 값·일시 형식 오류, `requestedFrom`이 `requestedTo`보다 늦음, `page`·`size` 범위, 허용되지 않은 `sort`), 403, 404(존재하지 않는 `storeId`·`warehouseId` 필터)
+- 에러: 400(`status` 값·일시 형식 오류, `requestedFrom`이 `requestedTo`보다 늦음, `size` 범위, 허용되지 않은 `sort`, 읽을 수 없거나 다른 `sort`로 만든 `cursor`), 403, 404(존재하지 않는 `storeId`·`warehouseId` 필터)
 - 규칙: 미배정 발주(`REQUESTED`, `APPROVED`)는 `warehouseId`·`warehouseName`이 `null`. `latestOutboundStatus`는 가장 최근 출고의 상태이며 출고가 없으면 `null`. 항목별 수량은 `/details`. 조회 전용.
 
 ## GET /orders/my (P2)
 
 - 권한: STORE_OWNER, WAREHOUSE_MANAGER. 본사 관리자는 403(`GET /orders` 사용).
-- Query: `status`, `storeId`(점주가 여러 지점에 배정된 경우), `warehouseId`(창고 관리자가 여러 창고에 배정된 경우), `keyword`(주문 번호·지점명), `requestedFrom`, `requestedTo`(양 끝 포함), `page`, `size`, `sort`. 페이징·정렬 규칙과 기본 정렬(`requestedAt` 내림차순)은 `GET /orders`와 같다.
+- Query: `status`, `storeId`(점주가 여러 지점에 배정된 경우), `warehouseId`(창고 관리자가 여러 창고에 배정된 경우), `keyword`(주문 번호·지점명), `requestedFrom`, `requestedTo`(양 끝 포함), `size`, `sort`, `cursor`. 커서 페이징·정렬 규칙과 기본 정렬(`requestedAt` 내림차순)은 `GET /orders`와 같다.
 - **기간 필수**: `requestedFrom`와 `requestedTo`를 모두 보내야 하고 범위는 최대 92일이다(`requestedTo` > `requestedFrom` + 92일이면 400 `VALIDATION_ERROR`). 면제: `status`가 `REQUESTED`·`APPROVED`·`ASSIGNED`·`ON_HOLD`(`GET /orders`와 같다). 총 건수 계산을 인덱스 범위 스캔으로 끝내기 위한 규칙이다([ADR-032](../adr/032-pagination-and-sorting.md)).
 - 응답 항목: `GET /orders`와 같다.
 - 에러: 400, 403(본사 관리자가 호출, 배정되지 않은 지점·창고를 필터로 지정), 404(존재하지 않는 `storeId`·`warehouseId`)

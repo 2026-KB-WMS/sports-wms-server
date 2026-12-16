@@ -2,8 +2,8 @@ package com.kb.wms.storeorder.application.port.in;
 
 import java.util.List;
 
-import com.kb.wms.common.paging.PageCondition;
-import com.kb.wms.common.paging.PageResult;
+import com.kb.wms.common.paging.CursorCondition;
+import com.kb.wms.common.paging.CursorResult;
 import com.kb.wms.common.security.AuthenticatedUser;
 import com.kb.wms.storeorder.application.port.in.command.StoreOrderAssignCommand;
 import com.kb.wms.storeorder.application.port.in.command.StoreOrderRegisterCommand;
@@ -32,13 +32,13 @@ public interface StoreOrderUseCase {
     Long registerStoreOrder(StoreOrderRegisterCommand command, AuthenticatedUser actor);
 
     /** 필터의 지점·창고가 없으면 각 도메인의 404, 요청 시작 일시가 종료 일시보다 늦으면 400. */
-    PageResult<StoreOrderListItem> getStoreOrders(StoreOrderSearchCondition condition, PageCondition page);
+    CursorResult<StoreOrderListItem> getStoreOrders(StoreOrderSearchCondition condition, CursorCondition cursor);
 
     /**
      * 내 발주 목록. 점주는 담당 지점의 발주, 창고 관리자는 담당 창고에 배정된 발주만 돌려준다(창고 배정 전 발주 제외).
      * 필터의 지점·창고가 담당 범위가 아니면 403 FORBIDDEN, 본사 관리자는 403, 없는 지점·창고는 각 도메인의 404.
      */
-    PageResult<StoreOrderListItem> getMyStoreOrders(StoreOrderSearchCondition condition, PageCondition page,
+    CursorResult<StoreOrderListItem> getMyStoreOrders(StoreOrderSearchCondition condition, CursorCondition cursor,
                                                     AuthenticatedUser actor);
 
     /** 발주가 없으면 404 STORE_ORDER_NOT_FOUND. 점주는 담당 지점, 창고 관리자는 담당 창고에 배정된 발주만(그 외 403 FORBIDDEN). */
