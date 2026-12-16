@@ -19,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.kb.wms.common.paging.TestPages;
 import com.kb.wms.common.paging.SortDirection;
 import com.kb.wms.common.paging.PageResult;
+import com.kb.wms.common.paging.CursorCondition;
 import com.kb.wms.common.paging.PageCondition;
 import com.kb.wms.common.exception.BusinessException;
 import com.kb.wms.common.security.AuthenticatedUser;
@@ -75,7 +76,7 @@ class OutboundServiceIntegrationTest {
     private static final java.time.LocalDateTime P_FROM = java.time.LocalDateTime.now().minusDays(1);
     private static final java.time.LocalDateTime P_TO = java.time.LocalDateTime.now().plusDays(1);
 
-    private static final PageCondition OB_PAGE = TestPages.firstPage(
+    private static final CursorCondition OB_PAGE = TestPages.firstCursor(
             TestPages.order("ob.createdAt", SortDirection.DESC), TestPages.order("ob.outboundId", SortDirection.DESC));
 
     private static final PageCondition AL_PAGE = TestPages.firstPage(

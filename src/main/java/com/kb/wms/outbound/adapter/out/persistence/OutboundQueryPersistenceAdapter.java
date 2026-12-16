@@ -1,6 +1,7 @@
 package com.kb.wms.outbound.adapter.out.persistence;
 
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -12,8 +13,12 @@ import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Component;
 
+import com.kb.wms.common.paging.CursorCondition;
+import com.kb.wms.common.paging.CursorResult;
 import com.kb.wms.common.paging.PageCondition;
 import com.kb.wms.common.paging.PageResult;
+import com.kb.wms.common.paging.SortOrder;
+import com.kb.wms.common.persistence.KeysetPager;
 import com.kb.wms.common.persistence.PageAdapter;
 import com.kb.wms.common.persistence.SearchKeyword;
 import com.kb.wms.outbound.adapter.out.persistence.repository.OutboundQueryJpaRepository;
@@ -28,6 +33,8 @@ import com.kb.wms.outbound.application.port.in.result.StockAllocationSummary;
 import com.kb.wms.outbound.application.port.in.result.StockAllocationView;
 import com.kb.wms.outbound.application.port.out.OutboundQueryRepository;
 
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import lombok.RequiredArgsConstructor;
 
 @Component
@@ -36,6 +43,9 @@ public class OutboundQueryPersistenceAdapter implements OutboundQueryRepository 
 
     private final StockAllocationQueryJpaRepository allocationQueryRepository;
     private final OutboundQueryJpaRepository outboundQueryRepository;
+
+    @PersistenceContext
+    private EntityManager entityManager;
 
     @Override
     public PageResult<StockAllocationSummary> searchAllocations(StockAllocationSearchCondition condition,
@@ -91,24 +101,59 @@ public class OutboundQueryPersistenceAdapter implements OutboundQueryRepository 
         return allocationQueryRepository.findActiveOutboundIds(allocationId).stream().findFirst();
     }
 
+    /**
+     * 커서 페이징(#411). 1단계는 출고와 발주(창고·지점 조건이 발주에 있다)에 정렬이 쓰는 테이블만 붙여
+     * ID와 정렬 값을 읽고, 2단계는 고른 ID만 항목 수·지점명과 함께 읽는다. 전체 건수는 세지 않는다.
+     */
     @Override
-    public PageResult<OutboundSummary> searchOutbounds(OutboundSearchCondition condition, PageCondition page) {
-        Pageable pageable = PageAdapter.toPageable(page);
+    public CursorResult<OutboundSummary> searchOutbounds(OutboundSearchCondition condition, CursorCondition cursor) {
         String keyword = SearchKeyword.normalize(condition.keyword());
-        boolean scoped = condition.warehouseIds() != null;
-        // 정렬이 출고 컬럼(ob.*)뿐이면 ID 먼저 뽑고 그 ID만 집계한다. 지점명·창고명·항목 수 정렬은 기존 한 번에 조회.
-        if (pageable.getSort().stream().allMatch(o -> o.getProperty().startsWith("ob."))) {
-            Page<Long> idPage = outboundQueryRepository.searchIds(
-                    condition.status(), condition.warehouseId(), condition.storeId(), condition.storeOrderId(),
-                    keyword, condition.createdFrom(), condition.createdTo(),
-                    scoped, scopeIds(condition.warehouseIds()), pageable);
-            return PageAdapter.toPageResult(inIdOrder(idPage, pageable,
-                    outboundQueryRepository::summariesByIds, OutboundSummary::outboundId), page);
+        String properties = String.join(" ", cursor.orders().stream().map(SortOrder::property).toList());
+        Map<String, Object> params = new HashMap<>();
+        StringBuilder jpql = new StringBuilder(
+                "from OutboundJpaEntity ob join StoreOrderJpaEntity o on o.storeOrderId = ob.storeOrderId");
+        if (properties.contains("st.")) {
+            jpql.append(" join StoreJpaEntity st on st.storeId = o.storeId");
         }
-        return PageAdapter.toPageResult(outboundQueryRepository.search(
-                condition.status(), condition.warehouseId(), condition.storeId(), condition.storeOrderId(),
-                keyword, condition.createdFrom(), condition.createdTo(),
-                scoped, scopeIds(condition.warehouseIds()), pageable), page);
+        if (properties.contains("w.")) {
+            jpql.append(" left join WarehouseJpaEntity w on w.warehouseId = o.warehouseId");
+        }
+        jpql.append(" where 1 = 1");
+        if (condition.status() != null) {
+            jpql.append(" and ob.status = :status");
+            params.put("status", condition.status());
+        }
+        if (condition.warehouseId() != null) {
+            jpql.append(" and o.warehouseId = :warehouseId");
+            params.put("warehouseId", condition.warehouseId());
+        }
+        if (condition.warehouseIds() != null) {
+            jpql.append(" and o.warehouseId in :warehouseIds");
+            params.put("warehouseIds", scopeIds(condition.warehouseIds()));
+        }
+        if (condition.storeId() != null) {
+            jpql.append(" and o.storeId = :storeId");
+            params.put("storeId", condition.storeId());
+        }
+        if (condition.storeOrderId() != null) {
+            jpql.append(" and o.storeOrderId = :storeOrderId");
+            params.put("storeOrderId", condition.storeOrderId());
+        }
+        if (keyword != null) {
+            jpql.append(" and (lower(ob.outboundNo) like lower(concat('%', :keyword, '%'))"
+                    + " or lower(o.orderNo) like lower(concat('%', :keyword, '%')))");
+            params.put("keyword", keyword);
+        }
+        if (condition.createdFrom() != null) {
+            jpql.append(" and ob.createdAt >= :createdFrom");
+            params.put("createdFrom", condition.createdFrom());
+        }
+        if (condition.createdTo() != null) {
+            jpql.append(" and ob.createdAt <= :createdTo");
+            params.put("createdTo", condition.createdTo());
+        }
+        return KeysetPager.page(entityManager, "ob.outboundId", jpql.toString(), params, cursor,
+                outboundQueryRepository::summariesByIds, OutboundSummary::outboundId);
     }
 
     /** JPQL의 IN에 빈 목록을 넘기지 않으려는 자리 값. 범위 조건을 쓰지 않거나 담당 창고가 없을 때 쓴다. */
