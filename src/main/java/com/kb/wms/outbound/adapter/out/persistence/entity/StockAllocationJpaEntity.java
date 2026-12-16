@@ -13,6 +13,7 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 import lombok.AccessLevel;
 import lombok.Builder;
@@ -20,7 +21,8 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 @Entity
-@Table(name = "stock_allocation")
+@Table(name = "stock_allocation", indexes = @Index(
+        name = "idx_stock_allocation_warehouse_allocated_at", columnList = "warehouse_id, allocated_at, allocation_id"))
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class StockAllocationJpaEntity extends BaseTimeEntity {
@@ -35,6 +37,10 @@ public class StockAllocationJpaEntity extends BaseTimeEntity {
 
     @Column(name = "inventory_lot_id", nullable = false)
     private Long inventoryLotId;
+
+    /** 배정할 때의 지점 발주 창고(ADR-039). 배정 목록의 창고 조건과 담당 창고 범위를 이 값으로 거른다. */
+    @Column(name = "warehouse_id", nullable = false)
+    private Long warehouseId;
 
     @Column(name = "allocated_quantity", nullable = false)
     private Long allocatedQuantity;
@@ -56,12 +62,13 @@ public class StockAllocationJpaEntity extends BaseTimeEntity {
     private Long allocatedBy;
 
     @Builder
-    private StockAllocationJpaEntity(Long allocationId, Long storeOrderLineId, Long inventoryLotId,
+    private StockAllocationJpaEntity(Long allocationId, Long storeOrderLineId, Long inventoryLotId, Long warehouseId,
                                      Long allocatedQuantity, Long pickedQuantity, AllocationStatus status,
                                      LocalDateTime allocatedAt, LocalDateTime releasedAt, Long allocatedBy) {
         this.allocationId = allocationId;
         this.storeOrderLineId = storeOrderLineId;
         this.inventoryLotId = inventoryLotId;
+        this.warehouseId = warehouseId;
         this.allocatedQuantity = allocatedQuantity;
         this.pickedQuantity = pickedQuantity;
         this.status = status;
@@ -75,6 +82,7 @@ public class StockAllocationJpaEntity extends BaseTimeEntity {
                 .allocationId(allocation.getAllocationId())
                 .storeOrderLineId(allocation.getStoreOrderLineId())
                 .inventoryLotId(allocation.getInventoryLotId())
+                .warehouseId(allocation.getWarehouseId())
                 .allocatedQuantity(allocation.getAllocatedQuantity())
                 .pickedQuantity(allocation.getPickedQuantity())
                 .status(allocation.getStatus())
@@ -89,6 +97,7 @@ public class StockAllocationJpaEntity extends BaseTimeEntity {
                 .allocationId(allocationId)
                 .storeOrderLineId(storeOrderLineId)
                 .inventoryLotId(inventoryLotId)
+                .warehouseId(warehouseId)
                 .allocatedQuantity(allocatedQuantity)
                 .pickedQuantity(pickedQuantity)
                 .status(status)

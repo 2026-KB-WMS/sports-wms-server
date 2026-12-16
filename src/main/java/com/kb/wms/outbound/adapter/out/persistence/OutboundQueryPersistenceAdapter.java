@@ -5,21 +5,14 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.function.Function;
-import java.util.stream.Collectors;
 
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageImpl;
-import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Component;
 
 import com.kb.wms.common.paging.CursorCondition;
 import com.kb.wms.common.paging.CursorResult;
-import com.kb.wms.common.paging.PageCondition;
-import com.kb.wms.common.paging.PageResult;
 import com.kb.wms.common.paging.SortOrder;
 import com.kb.wms.common.persistence.KeysetPager;
-import com.kb.wms.common.persistence.PageAdapter;
 import com.kb.wms.common.persistence.SearchKeyword;
 import com.kb.wms.outbound.adapter.out.persistence.repository.OutboundQueryJpaRepository;
 import com.kb.wms.outbound.adapter.out.persistence.repository.StockAllocationQueryJpaRepository;
@@ -47,40 +40,70 @@ public class OutboundQueryPersistenceAdapter implements OutboundQueryRepository 
     @PersistenceContext
     private EntityManager entityManager;
 
+    /**
+     * 커서 페이징(#425). 1단계는 배정 테이블에 창고·기간·상태를 걸고(배정의 창고, ADR-039), 발주·SKU 조건이나
+     * 정렬·검색에 필요할 때만 발주 항목·발주·SKU·로트를 붙여 ID와 정렬 값을 읽는다. 2단계는 고른 ID만 상세 조인한다.
+     * 전체 건수는 세지 않는다.
+     */
     @Override
-    public PageResult<StockAllocationSummary> searchAllocations(StockAllocationSearchCondition condition,
-                                                                PageCondition page) {
-        Pageable pageable = PageAdapter.toPageable(page);
+    public CursorResult<StockAllocationSummary> searchAllocations(StockAllocationSearchCondition condition,
+                                                                  CursorCondition cursor) {
         String keyword = SearchKeyword.normalize(condition.keyword());
-        boolean scoped = condition.warehouseIds() != null;
-        // 정렬이 배정 컬럼(a.*)뿐이고 검색어(SKU·로트 조인 필요)가 없으면 ID 먼저 뽑고 그 ID만 조인한다.
-        if (keyword == null && pageable.getSort().stream().allMatch(o -> o.getProperty().startsWith("a."))) {
-            boolean statusOnly = condition.storeOrderId() == null && condition.warehouseId() == null
-                    && condition.skuId() == null && !scoped;
-            Page<Long> idPage = statusOnly
-                    ? allocationQueryRepository.searchIdsByStatus(
-                            condition.status(), condition.allocatedFrom(), condition.allocatedTo(), pageable)
-                    : allocationQueryRepository.searchIds(
-                            condition.storeOrderId(), condition.warehouseId(), condition.skuId(), condition.status(),
-                            condition.allocatedFrom(), condition.allocatedTo(), scoped, scopeIds(condition.warehouseIds()), pageable);
-            return PageAdapter.toPageResult(inIdOrder(idPage, pageable,
-                    allocationQueryRepository::findSummariesByIds, StockAllocationSummary::allocationId), page);
+        String properties = String.join(" ", cursor.orders().stream().map(SortOrder::property).toList());
+        boolean needLine = condition.storeOrderId() != null || condition.skuId() != null || keyword != null
+                || properties.contains("o.") || properties.contains("k.");
+        Map<String, Object> params = new HashMap<>();
+        StringBuilder jpql = new StringBuilder("from StockAllocationJpaEntity a");
+        if (needLine) {
+            jpql.append(" join StoreOrderLineJpaEntity sl on sl.storeOrderLineId = a.storeOrderLineId");
         }
-        return PageAdapter.toPageResult(allocationQueryRepository.search(
-                condition.storeOrderId(), condition.warehouseId(), condition.skuId(), condition.status(),
-                keyword, condition.allocatedFrom(), condition.allocatedTo(), scoped, scopeIds(condition.warehouseIds()), pageable), page);
-    }
-
-    /** ID 페이지의 순서대로 상세 행을 맞춰 같은 총 개수의 페이지로 돌려준다. */
-    private static <T> Page<T> inIdOrder(Page<Long> idPage, Pageable pageable,
-                                         Function<List<Long>, List<T>> loader, Function<T, Long> idOf) {
-        List<T> ordered = List.of();
-        if (!idPage.isEmpty()) {
-            Map<Long, T> byId = loader.apply(idPage.getContent()).stream()
-                    .collect(Collectors.toMap(idOf, Function.identity()));
-            ordered = idPage.getContent().stream().map(byId::get).toList();
+        if (condition.storeOrderId() != null || keyword != null || properties.contains("o.")) {
+            jpql.append(" join StoreOrderJpaEntity o on o.storeOrderId = sl.storeOrderId");
         }
-        return new PageImpl<>(ordered, pageable, idPage.getTotalElements());
+        if (keyword != null || properties.contains("k.")) {
+            jpql.append(" join ProductSkuJpaEntity k on k.skuId = sl.skuId");
+        }
+        if (keyword != null) {
+            jpql.append(" join InventoryLotJpaEntity il on il.inventoryLotId = a.inventoryLotId")
+                    .append(" join LotJpaEntity lot on lot.lotId = il.lotId");
+        }
+        jpql.append(" where 1 = 1");
+        if (condition.storeOrderId() != null) {
+            jpql.append(" and o.storeOrderId = :storeOrderId");
+            params.put("storeOrderId", condition.storeOrderId());
+        }
+        if (condition.warehouseId() != null) {
+            jpql.append(" and a.warehouseId = :warehouseId");
+            params.put("warehouseId", condition.warehouseId());
+        }
+        if (condition.warehouseIds() != null) {
+            jpql.append(" and a.warehouseId in :warehouseIds");
+            params.put("warehouseIds", scopeIds(condition.warehouseIds()));
+        }
+        if (condition.skuId() != null) {
+            jpql.append(" and sl.skuId = :skuId");
+            params.put("skuId", condition.skuId());
+        }
+        if (condition.status() != null) {
+            jpql.append(" and a.status = :status");
+            params.put("status", condition.status());
+        }
+        if (condition.allocatedFrom() != null) {
+            jpql.append(" and a.allocatedAt >= :allocatedFrom");
+            params.put("allocatedFrom", condition.allocatedFrom());
+        }
+        if (condition.allocatedTo() != null) {
+            jpql.append(" and a.allocatedAt <= :allocatedTo");
+            params.put("allocatedTo", condition.allocatedTo());
+        }
+        if (keyword != null) {
+            jpql.append(" and (lower(o.orderNo) like lower(concat('%', :keyword, '%'))"
+                    + " or lower(k.skuCode) like lower(concat('%', :keyword, '%'))"
+                    + " or lower(lot.lotNumber) like lower(concat('%', :keyword, '%')))");
+            params.put("keyword", keyword);
+        }
+        return KeysetPager.page(entityManager, "a.allocationId", jpql.toString(), params, cursor,
+                allocationQueryRepository::findSummariesByIds, StockAllocationSummary::allocationId);
     }
 
     @Override

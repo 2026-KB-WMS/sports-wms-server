@@ -54,7 +54,7 @@ class OutboundOrderLinkServiceTest {
     }
 
     private StockAllocation allocation(Long id, Long lineId, Long lotId, long quantity) {
-        return StockAllocation.builder().allocationId(id).storeOrderLineId(lineId).inventoryLotId(lotId)
+        return StockAllocation.builder().allocationId(id).storeOrderLineId(lineId).inventoryLotId(lotId).warehouseId(1L)
                 .allocatedQuantity(quantity).status(AllocationStatus.ALLOCATED).allocatedAt(NOW).build();
     }
 

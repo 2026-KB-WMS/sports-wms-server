@@ -17,8 +17,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.kb.wms.common.exception.BusinessException;
 import com.kb.wms.common.exception.ErrorCode;
-import com.kb.wms.common.paging.PageCondition;
-import com.kb.wms.common.paging.PageResult;
+import com.kb.wms.common.paging.CursorCondition;
+import com.kb.wms.common.paging.CursorResult;
 import com.kb.wms.common.paging.PeriodRequirement;
 import com.kb.wms.common.security.AuthenticatedUser;
 import com.kb.wms.outbound.application.port.in.StockAllocationUseCase;
@@ -113,8 +113,8 @@ public class StockAllocationService implements StockAllocationUseCase {
 
         LocalDateTime now = LocalDateTime.now();
         List<StockAllocation> saved = stockAllocationRepository.saveAll(placements.stream()
-                .map(p -> StockAllocation.allocate(p.storeOrderLineId(), p.inventoryLotId(), p.quantity(),
-                        command.userId(), now))
+                .map(p -> StockAllocation.allocate(p.storeOrderLineId(), p.inventoryLotId(), order.warehouseId(),
+                        p.quantity(), command.userId(), now))
                 .toList());
 
         storeOrderPort.increaseAllocated(sumBy(placements, Placement::storeOrderLineId).entrySet().stream()
@@ -177,8 +177,8 @@ public class StockAllocationService implements StockAllocationUseCase {
     }
 
     @Override
-    public PageResult<StockAllocationSummary> searchAllocations(StockAllocationSearchCondition condition,
-                                                                PageCondition page, AuthenticatedUser actor) {
+    public CursorResult<StockAllocationSummary> searchAllocations(StockAllocationSearchCondition condition,
+                                                                  CursorCondition cursor, AuthenticatedUser actor) {
         List<Long> scope = actor.warehouseScope(condition.warehouseId());
         PeriodRequirement.check(condition.allocatedFrom(), condition.allocatedTo(), PeriodRequirement.DOCUMENT_MAX_DAYS,
                 condition.storeOrderId() != null || condition.skuId() != null
@@ -186,7 +186,7 @@ public class StockAllocationService implements StockAllocationUseCase {
                 "allocatedFrom", "allocatedTo");
         return outboundQueryRepository.searchAllocations(new StockAllocationSearchCondition(
                 condition.storeOrderId(), condition.warehouseId(), condition.skuId(), condition.status(),
-                condition.keyword(), condition.allocatedFrom(), condition.allocatedTo(), scope), page);
+                condition.keyword(), condition.allocatedFrom(), condition.allocatedTo(), scope), cursor);
     }
 
     @Override

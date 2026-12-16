@@ -13,7 +13,7 @@ class StockAllocationTest {
     private static final LocalDateTime NOW = LocalDateTime.of(2026, 10, 5, 9, 0);
 
     private StockAllocation newAllocation(long quantity) {
-        return StockAllocation.allocate(1L, 2L, quantity, 3L, NOW);
+        return StockAllocation.allocate(1L, 2L, 9L, quantity, 3L, NOW);
     }
 
     @Test

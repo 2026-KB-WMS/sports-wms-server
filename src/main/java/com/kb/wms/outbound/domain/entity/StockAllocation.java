@@ -17,6 +17,8 @@ public class StockAllocation {
     private Long allocationId;
     private Long storeOrderLineId;
     private Long inventoryLotId;
+    /** 배정할 때의 지점 발주 창고(ADR-039). 배정 뒤에 바뀌지 않는다. */
+    private Long warehouseId;
     private long allocatedQuantity;
     private long pickedQuantity;
     private AllocationStatus status;
@@ -27,13 +29,14 @@ public class StockAllocation {
     private LocalDateTime updatedAt;
 
     @Builder
-    private StockAllocation(Long allocationId, Long storeOrderLineId, Long inventoryLotId,
+    private StockAllocation(Long allocationId, Long storeOrderLineId, Long inventoryLotId, Long warehouseId,
                             long allocatedQuantity, long pickedQuantity, AllocationStatus status,
                             LocalDateTime allocatedAt, LocalDateTime releasedAt, Long allocatedBy,
                             LocalDateTime createdAt, LocalDateTime updatedAt) {
         this.allocationId = allocationId;
         this.storeOrderLineId = storeOrderLineId;
         this.inventoryLotId = inventoryLotId;
+        this.warehouseId = warehouseId;
         this.allocatedQuantity = allocatedQuantity;
         this.pickedQuantity = pickedQuantity;
         this.status = status;
@@ -44,11 +47,11 @@ public class StockAllocation {
         this.updatedAt = updatedAt;
     }
 
-    public static StockAllocation allocate(Long storeOrderLineId, Long inventoryLotId,
+    public static StockAllocation allocate(Long storeOrderLineId, Long inventoryLotId, Long warehouseId,
                                            long allocatedQuantity, Long allocatedBy,
                                            LocalDateTime allocatedAt) {
-        if (storeOrderLineId == null || inventoryLotId == null) {
-            throw new IllegalArgumentException("발주 항목과 재고 LOT 은 필수입니다.");
+        if (storeOrderLineId == null || inventoryLotId == null || warehouseId == null) {
+            throw new IllegalArgumentException("발주 항목, 재고 LOT, 창고는 필수입니다.");
         }
         if (allocatedQuantity <= 0) {
             throw new IllegalArgumentException("할당 수량은 1 이상이어야 합니다.");
@@ -56,6 +59,7 @@ public class StockAllocation {
         return StockAllocation.builder()
                 .storeOrderLineId(storeOrderLineId)
                 .inventoryLotId(inventoryLotId)
+                .warehouseId(warehouseId)
                 .allocatedQuantity(allocatedQuantity)
                 .pickedQuantity(0)
                 .status(AllocationStatus.ALLOCATED)

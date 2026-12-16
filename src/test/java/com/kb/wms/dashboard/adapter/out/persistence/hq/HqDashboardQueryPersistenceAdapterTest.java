@@ -374,7 +374,7 @@ class HqDashboardQueryPersistenceAdapterTest {
                 .status(StoreOrderLineStatus.REQUESTED).build();
         em.persist(line);
         StockAllocationJpaEntity allocation = StockAllocationJpaEntity.builder()
-                .storeOrderLineId(line.getStoreOrderLineId()).inventoryLotId(1L)
+                .storeOrderLineId(line.getStoreOrderLineId()).inventoryLotId(1L).warehouseId(warehouseId)
                 .allocatedQuantity(allocatedQuantity).pickedQuantity(shippedQuantity)
                 .status(AllocationStatus.ALLOCATED).allocatedAt(LocalDateTime.of(2026, 8, 2, 9, 0))
                 .allocatedBy(1L).build();

@@ -45,6 +45,7 @@
     - `GET /inventory/by-section`
     - `GET /orders`, `GET /orders/my`
     - `GET /purchase-orders`
+    - `GET /allocations`
   - `size`·`sort`는 위와 같다. `cursor`는 응답의 `cursorInfo.nextCursor`(다음 페이지) 또는 `prevCursor`(이전 페이지)를 그대로 보낸다. 생략하면 첫 페이지다. 화면은 커서 내용을 해석하지 않는다.
   - 커서는 만든 때의 `sort`에 묶인다. 다른 `sort`와 함께 보내거나 읽을 수 없는 값이면 400 `VALIDATION_ERROR`다. 정렬을 바꾸면 커서 없이 첫 페이지부터 다시 읽는다. 필터는 확인하지 않으므로 필터를 바꿀 때도 커서를 버린다.
   - `page`는 받지 않는다(보내도 무시).

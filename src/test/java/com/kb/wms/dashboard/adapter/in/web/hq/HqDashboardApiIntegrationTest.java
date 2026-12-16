@@ -113,7 +113,7 @@ class HqDashboardApiIntegrationTest {
                 .status(StoreOrderLineStatus.COMPLETED).build();
         em.persist(line);
         StockAllocationJpaEntity allocation = StockAllocationJpaEntity.builder()
-                .storeOrderLineId(line.getStoreOrderLineId()).inventoryLotId(1L)
+                .storeOrderLineId(line.getStoreOrderLineId()).inventoryLotId(1L).warehouseId(completed.getWarehouseId())
                 .allocatedQuantity(40L).pickedQuantity(40L)
                 .status(AllocationStatus.ALLOCATED).allocatedAt(now.minusHours(3)).allocatedBy(1L).build();
         em.persist(allocation);

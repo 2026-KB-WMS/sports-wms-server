@@ -14,10 +14,10 @@
 이전 시점에 확인한 Notion 명세와의 차이와, 구현하면서 정하는 규칙을 적는다. 달라진 점은 이 목록에 추가한다.
 
 - Notion 상태 컬럼은 "시작 전"이다.
-- Notion 명세의 `pageInfo`(`page`·`size`·`sort`)와 일반 `NOT_FOUND`는 현재 구현 기준과 다름 → conventions.md 기준을 따른다. 목록 API 중 `GET /allocations`는 `page`·`size`·`sort`와 `data.pageInfo`를, `GET /outbounds`는 커서 페이징(`size`·`sort`·`cursor`와 `data.cursorInfo`, #411)을 지원한다([ADR-032](../adr/032-pagination-and-sorting.md), 공통 규칙은 [conventions.md](conventions.md)). 404는 도메인 전용 코드를 쓴다(`OUTBOUND_NOT_FOUND`, `ALLOCATION_NOT_FOUND`로 확정. 발주·창고·지점·SKU는 각 도메인 코드).
+- Notion 명세의 `pageInfo`(`page`·`size`·`sort`)와 일반 `NOT_FOUND`는 현재 구현 기준과 다름 → conventions.md 기준을 따른다. 목록 API `GET /outbounds`(#411)와 `GET /allocations`(#425)는 커서 페이징(`size`·`sort`·`cursor`와 `data.cursorInfo`)이고 전체 건수와 페이지 번호는 없다([ADR-032](../adr/032-pagination-and-sorting.md), 공통 규칙은 [conventions.md](conventions.md)). 404는 도메인 전용 코드를 쓴다(`OUTBOUND_NOT_FOUND`, `ALLOCATION_NOT_FOUND`로 확정. 발주·창고·지점·SKU는 각 도메인 코드).
 - 인증·인가는 #170에서 적용했다. 처리 사용자는 토큰 주체이며 `userId` 쿼리 파라미터는 받지 않는다. 역할은 보안 설정이, 담당 창고 범위(발주에 배정된 창고)는 서비스가 검사한다: 단건·쓰기는 비담당 창고면 403, 목록은 창고를 생략하면 담당 창고로 좁히고 비담당 창고를 지정하면 403이다.
 - 모든 상태 변경과 사유는 `StatusHistory`에 기록한다(`entity_type`은 `OUTBOUND`, `STOCK_ALLOCATION`). 응답의 `cancelReason`은 이 이력에서 읽는다.
-- 출고에는 창고 컬럼이 없다. 창고 기준 조회·권한은 지점 발주의 `warehouse_id`를 쓴다.
+- 출고에는 창고 컬럼이 없다. 창고 기준 조회·권한은 지점 발주의 `warehouse_id`를 쓴다. 배정은 배정할 때의 발주 창고를 `stock_allocation.warehouse_id`로 저장하고, 배정 목록·상세의 창고 조건과 권한은 이 값을 쓴다([ADR-039](../adr/039-stock-allocation-warehouse.md)). 해제된 배정만 남은 발주를 재배정해도 기존 배정은 원래 창고에 남는다.
 - 발주 항목 `shipped_quantity`는 피킹 완료에서 누적하고, 항목 상태(`PARTIALLY_SHIPPED`·`COMPLETED`)는 배송 완료에서 전환한다(2026-10-05 결정, [domain/outbound.md](../domain/outbound.md) "결정·미결" 1번). Notion은 이 시점을 문서마다 다르게 적고 있다.
 - 할당·해제는 구역을 잠그지 않는다. 할당은 로트 → 재고 행, 해제는 재고 행만 잠근다(로트 잠금은 #379). Notion `POST /allocations` 명세의 "구역 → 재고 행" 문구와 달랐고, 2026-12-11에 이 동작으로 확정했다([domain/outbound.md](../domain/outbound.md) "결정·미결" 2번, [ADR-006](../adr/006-inventory-pessimistic-lock.md) 개정).
 - 출고 번호는 서버가 `OB-YYYYMMDD-일련번호(4자리)`로 채번한다(번호표 행을 잠그고 올려 채번([ADR-034](../adr/034-document-no-sequence.md)), 요청으로 받지 않음). 컬럼은 `outbound_no VARCHAR(30)`(UNIQUE)이고 출고 `note`는 `VARCHAR(500)`이다. UNIQUE 제약은 안전망으로 남아, 겹치면 409 `DUPLICATE_OUTBOUND_NO`로 응답한다.
@@ -71,11 +71,11 @@
 ## GET /allocations (P1)
 
 - 권한: HQ_ADMIN, WAREHOUSE_MANAGER(담당 창고 발주의 할당만)
-- Query: `storeOrderId`, `warehouseId`, `skuId`, `status`(`ALLOCATED`/`PICKED`/`RELEASED`), `keyword`(발주 번호·SKU 코드·로트 번호 부분 일치), `allocatedFrom`, `allocatedTo`(ISO-8601, 양 끝 포함), `page`, `size`, `sort`.
+- Query: `storeOrderId`, `warehouseId`, `skuId`, `status`(`ALLOCATED`/`PICKED`/`RELEASED`), `keyword`(발주 번호·SKU 코드·로트 번호 부분 일치), `allocatedFrom`, `allocatedTo`(ISO-8601, 양 끝 포함), `size`, `sort`, `cursor`. **커서 페이징**이다(2026-12-16, #425): 다음·이전 페이지는 `cursorInfo.nextCursor`·`prevCursor`를 `cursor`로 보낸다. `warehouseId`와 담당 창고 범위는 배정의 창고로 거른다(ADR-039).
 - **기간 필수**: `allocatedFrom`와 `allocatedTo`를 모두 보내야 하고 범위는 최대 92일이다(`allocatedTo` > `allocatedFrom` + 92일이면 400 `VALIDATION_ERROR`). 면제: `storeOrderId` 또는 `skuId`를 지정했거나 `status`가 `ALLOCATED`·`PICKED`. 총 건수 계산을 인덱스 범위 스캔으로 끝내기 위한 규칙이다([ADR-032](../adr/032-pagination-and-sorting.md)).
-- 정렬: 기본은 `allocatedAt` 내림차순(같으면 `allocationId` 내림차순). `sort` 가능 필드: `allocatedAt`, `status`, `orderNo`, `skuCode`, `allocatedQuantity`. 응답은 `data.items`와 `data.pageInfo`.
+- 정렬: 기본은 `allocatedAt` 내림차순(같으면 `allocationId` 내림차순). `sort` 가능 필드: `allocatedAt`, `status`, `orderNo`, `skuCode`, `allocatedQuantity`. 응답은 `data.items`와 `data.cursorInfo`.
 - 응답: `data.items[]`: `allocationId, storeOrderId, orderNo, storeOrderLineId, warehouseId, skuId, skuCode, skuName, inventoryLotId, lotId, lotNumber, expiryDate, sectionId, sectionCode, allocatedQuantity, pickedQuantity, status, allocatedAt, releasedAt`
-- 에러: 400(`status` 값·필터 형식 오류, `page`·`size` 범위, 허용되지 않은 `sort`), 403(점주, 또는 담당하지 않는 창고를 `warehouseId`로 지정), 404(존재하지 않는 `storeOrderId`·`warehouseId`·`skuId`로 필터링. 현재 구현은 404가 아니라 빈 목록이며, 위 "구현 대비 메모" 참고)
+- 에러: 400(`status` 값·필터 형식 오류, `size` 범위, 허용되지 않은 `sort`, 읽을 수 없거나 다른 `sort`로 만든 `cursor`), 403(점주, 또는 담당하지 않는 창고를 `warehouseId`로 지정), 404(존재하지 않는 `storeOrderId`·`warehouseId`·`skuId`로 필터링. 현재 구현은 404가 아니라 빈 목록이며, 위 "구현 대비 메모" 참고)
 - 규칙: 조회 전용. 재고 행·로트·구역 정보는 `InventoryLot`·`Lot`·`WarehouseSection`을 ID 기준 읽기 전용 조인으로 가져온다(ADR-007). `warehouseId`를 생략한 창고 관리자는 담당 창고들의 할당을 받는다.
 
 ## GET /allocations/{allocationId} (P1)
