@@ -1,7 +1,7 @@
 # Inventory API 명세
 
 > 기준은 레포. 2026-10-02 Notion(최종 수정 2026-09-24)에서 이전. 공통 규칙은 [conventions.md](conventions.md) 참고.
-> Base path: `/api/v1/inventory`, `/api/v1/lots`. 목록 API 중 `GET /inventory`, `/inventory/by-section`, `/inventory/low-stock`, `/inventory/transactions`는 `page`·`size`·`sort`와 `data.pageInfo`를 지원하고, `/inventory/by-lot`(#407)과 `/lots`(#413)는 커서 페이징(`size`·`sort`·`cursor`와 `data.cursorInfo`)이다. `/inventory/{inventoryId}/transactions`는 페이징 없음(`data.items`/`items[]`만). 404는 도메인별 코드 사용.
+> Base path: `/api/v1/inventory`, `/api/v1/lots`. 목록 API 중 `/inventory/by-section`, `/inventory/low-stock`, `/inventory/transactions`는 `page`·`size`·`sort`와 `data.pageInfo`를 지원하고, `GET /inventory`(#417), `/inventory/by-lot`(#407)과 `/lots`(#413)는 커서 페이징(`size`·`sort`·`cursor`와 `data.cursorInfo`)이다. `/inventory/{inventoryId}/transactions`는 페이징 없음(`data.items`/`items[]`만). 404는 도메인별 코드 사용.
 
 ## 구현 대비 메모
 
@@ -40,11 +40,11 @@
 
 ## GET /inventory — SKU 집계 재고 (P1)
 
-- Query: `skuId`, `warehouseId`, `keyword`(SKU 코드·명), `page`, `size`, `sort`. 응답은 `data.items`와 `data.pageInfo`([ADR-032](../adr/032-pagination-and-sorting.md), 공통 규칙은 [conventions.md](conventions.md)).
-- 정렬: 기본은 `skuCode` 오름차순. `sort` 가능 필드: `skuCode`, `skuName`, `totalQuantity`, `availableQuantity`, `allocatedQuantity`, `defectiveQuantity`. 전체 건수는 SKU 수다.
+- Query: `skuId`, `warehouseId`, `keyword`(SKU 코드·명), `size`, `sort`, `cursor`. **커서 페이징**이다(2026-12-16, #417): 응답은 `data.items`와 `data.cursorInfo`이고 전체 건수와 페이지 번호는 없다. 다음·이전 페이지는 `cursorInfo.nextCursor`·`prevCursor`를 `cursor`로 보낸다([ADR-032](../adr/032-pagination-and-sorting.md), 공통 규칙은 [conventions.md](conventions.md)).
+- 정렬: 기본은 `skuCode` 오름차순. `sort` 가능 필드: `skuCode`, `skuName`, `totalQuantity`, `availableQuantity`, `allocatedQuantity`, `defectiveQuantity`. 한 SKU가 한 행이다. 수량 정렬은 SKU×창고 합계를 SKU별로 묶어 정렬하므로 첫 페이지도 재고가 있는 SKU 전체를 읽는다.
 - 응답 항목: `skuId, skuCode, skuName, unit, totalQuantity, availableQuantity, allocatedQuantity, defectiveQuantity`
 - 집계: `totalQuantity`=보유 합, `allocatedQuantity`=할당 합, `defectiveQuantity`=DEFECTIVE 보유 합, `availableQuantity`=AVAILABLE 재고의 (보유−할당) 합. 재고가 없는 SKU는 목록 제외.
-- 에러: 404(존재하지 않는 skuId/warehouseId 필터)
+- 에러: 400(`size` 범위, 허용되지 않은 `sort` 포함, 읽을 수 없거나 다른 `sort`로 만든 `cursor`), 404(존재하지 않는 skuId/warehouseId 필터)
 
 ## POST /inventory/adjustments — 재고 조정 (P1)
 

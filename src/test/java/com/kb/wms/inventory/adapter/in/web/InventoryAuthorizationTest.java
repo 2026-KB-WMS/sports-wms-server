@@ -92,7 +92,7 @@ class InventoryAuthorizationTest {
                     .andExpect(result -> assertThat(result.getResponse().getStatus()).isNotIn(401, 403));
         }
         // 창고 관리자는 지정하지 않은 목록을 담당 창고로 좁혀 조회한다
-        when(inventoryQueryUseCase.getInventories(any(), any(), any())).thenReturn(TestPages.resultOf(List.of()));
+        when(inventoryQueryUseCase.getInventories(any(), any(), any())).thenReturn(TestPages.cursorResultOf(List.of()));
         mockMvc.perform(get("/api/v1/inventory").with(warehouseManager(2L, 1L))).andExpect(status().isOk());
     }
 
