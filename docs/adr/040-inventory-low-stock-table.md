@@ -29,7 +29,7 @@
 
 ## 영향
 - **재고 쓰기 경로에 SKU 행 공유 잠금이 하나 늘어난다.** 같은 SKU의 안전 재고 변경과 재고 변경은 서로 직렬화된다.
-- 안전 재고·SKU 상태를 바꾸는 새 경로, 창고를 만드는 새 경로는 반드시 `LowStockRefreshPort`를 불러야 한다. SQL로 직접 바꾸면 재고 부족 행이 어긋난다. SKU·창고를 SQL로 넣는 성능 데이터 적재 뒤에는 V11의 채우기 SQL을 다시 돌린다.
+- 안전 재고·SKU 상태를 바꾸는 새 경로, 창고를 만드는 새 경로는 반드시 `LowStockRefreshPort`를 불러야 한다. SQL로 직접 바꾸면 재고 부족 행이 어긋난다. SKU·창고를 SQL로 넣는 성능 데이터 적재 뒤에는 `scripts/perf/rebuild_derived.sql`을 돌린다.
 - 롤백되는 테스트(`@Transactional`)에서 SKU·창고를 서비스 없이 넣었다면 `InventoryLowStockRecorder.refresh(null, null)`로 시작 상태를 만든다. 재고 변경 쪽은 `InventorySkuSummaryRecorder.applyPending()`이 함께 반영한다.
 - 테스트 DB(H2)에는 `for share`가 없어 배타 잠금(`for update`)으로 대신한다.
 - 기존 데이터는 마이그레이션(V11)이 채운다(성능 데이터에서 1.7초).

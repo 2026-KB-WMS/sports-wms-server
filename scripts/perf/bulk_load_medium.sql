@@ -1,5 +1,6 @@
 -- 성능 테스트용 SQL 대량 적재 (docs/scenario/performance.md §3 중규모 단계, §9 1번 결정).
 -- 개발 DB가 아닌 측정 전용 DB(wms_perf)에서만 실행한다. API 시드(seed_perf_small.py) 뒤에 실행한다.
+-- 순서: seed_perf_small.py → 이 파일 → bulk_load_medium_orders.sql → rebuild_derived.sql(파생 데이터. 빼먹으면 목록이 틀린 결과를 낸다)
 --
 --   docker exec -i wms-db mysql -uroot -proot wms_perf < scripts/perf/bulk_load_medium.sql
 --
