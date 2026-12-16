@@ -51,7 +51,8 @@ public record PageCondition(int page, int size, List<SortOrder> orders) {
         return first.field() + "," + first.direction().lowerName();
     }
 
-    private static List<SortOrder> resolveOrders(String sort, SortSpec spec) {
+    /** {@code sort} 요청값을 정렬 목록으로 바꾼다. 비어 있으면 기본 정렬이다. 커서 조건({@link CursorCondition})도 쓴다. */
+    static List<SortOrder> resolveOrders(String sort, SortSpec spec) {
         if (sort == null || sort.isBlank()) {
             return spec.defaultOrders();
         }
@@ -72,7 +73,7 @@ public record PageCondition(int page, int size, List<SortOrder> orders) {
         return List.of(new SortOrder(field, property, direction));
     }
 
-    private static BusinessException validation(String message) {
+    static BusinessException validation(String message) {
         return new BusinessException(ErrorCode.VALIDATION_ERROR, message);
     }
 }

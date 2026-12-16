@@ -32,6 +32,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.kb.wms.common.paging.SortOrder;
 import com.kb.wms.common.paging.SortDirection;
 import com.kb.wms.common.paging.PageResult;
+import com.kb.wms.common.paging.CursorCondition;
+import com.kb.wms.common.paging.CursorResult;
 import com.kb.wms.common.paging.PageCondition;
 import com.kb.wms.common.paging.TestPages;
 import com.kb.wms.common.exception.BusinessException;
@@ -114,7 +116,7 @@ class InventoryControllerTest {
         InventoryLotView view = new InventoryLotView(1L, 2L, "LOT-001", 3L, "SKU-001", "상품A",
                 4L, 5L, "A-01", "1구역", 100L, 20L, 80L, QualityStatus.AVAILABLE, null, null);
         when(inventoryQueryUseCase.searchInventoriesByLot(any(InventoryLotSearchCondition.class), any(), any()))
-                .thenReturn(TestPages.resultOf(List.of(view)));
+                .thenReturn(TestPages.cursorResultOf(List.of(view)));
 
         mockMvc.perform(get("/api/v1/inventory/by-lot").param("sectionId", "5"))
                 .andExpect(status().isOk())
@@ -429,43 +431,51 @@ class InventoryControllerTest {
     }
 
     @Test
-    @DisplayName("로트별 재고 목록은 page·size·sort를 페이지 조건으로 넘기고 pageInfo를 담아 반환한다")
+    @DisplayName("로트별 재고 목록은 size·sort·cursor를 커서 조건으로 넘기고 cursorInfo를 담아 반환한다")
     void inventoriesByLot_paging() throws Exception {
+        CursorCondition base = CursorCondition.of(5, "lotNumber,asc", null, InventoryController.LOT_VIEW_SORT);
+        String cursor = CursorResult.of(List.of("x"), List.of(List.<Object>of("LOT-009", 9L)), true, base).nextCursor();
         when(inventoryQueryUseCase.searchInventoriesByLot(any(InventoryLotSearchCondition.class), any(), any()))
-                .thenReturn(new PageResult<>(List.of(), 2, 5, 11, "lotNumber,asc"));
+                .thenReturn(new CursorResult<>(List.of(), 5, "lotNumber,asc", "next-c", "prev-c"));
 
-        mockMvc.perform(get("/api/v1/inventory/by-lot").param("page", "2").param("size", "5").param("sort", "lotNumber,asc"))
+        mockMvc.perform(get("/api/v1/inventory/by-lot").param("size", "5").param("sort", "lotNumber,asc")
+                        .param("cursor", cursor))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items").isEmpty())
-                .andExpect(jsonPath("$.data.pageInfo.page").value(2))
-                .andExpect(jsonPath("$.data.pageInfo.size").value(5))
-                .andExpect(jsonPath("$.data.pageInfo.totalElements").value(11))
-                .andExpect(jsonPath("$.data.pageInfo.totalPages").value(3))
-                .andExpect(jsonPath("$.data.pageInfo.sort").value("lotNumber,asc"));
+                .andExpect(jsonPath("$.data.pageInfo").doesNotExist())
+                .andExpect(jsonPath("$.data.cursorInfo.size").value(5))
+                .andExpect(jsonPath("$.data.cursorInfo.sort").value("lotNumber,asc"))
+                .andExpect(jsonPath("$.data.cursorInfo.hasNext").value(true))
+                .andExpect(jsonPath("$.data.cursorInfo.hasPrev").value(true))
+                .andExpect(jsonPath("$.data.cursorInfo.nextCursor").value("next-c"))
+                .andExpect(jsonPath("$.data.cursorInfo.prevCursor").value("prev-c"));
 
-        ArgumentCaptor<PageCondition> captor = ArgumentCaptor.forClass(PageCondition.class);
+        ArgumentCaptor<CursorCondition> captor = ArgumentCaptor.forClass(CursorCondition.class);
         verify(inventoryQueryUseCase).searchInventoriesByLot(any(InventoryLotSearchCondition.class), captor.capture(), any());
-        PageCondition page = captor.getValue();
-        assertThat(page.page()).isEqualTo(2);
-        assertThat(page.size()).isEqualTo(5);
-        assertThat(page.orders()).extracting(SortOrder::property).containsExactly("l.lotNumber", "il.inventoryLotId");
-        assertThat(page.orders()).extracting(SortOrder::direction).containsOnly(SortDirection.ASC);
+        CursorCondition condition = captor.getValue();
+        assertThat(condition.size()).isEqualTo(5);
+        assertThat(condition.orders()).extracting(SortOrder::property).containsExactly("l.lotNumber", "il.inventoryLotId");
+        assertThat(condition.orders()).extracting(SortOrder::direction).containsOnly(SortDirection.ASC);
+        assertThat(condition.after()).containsExactly("LOT-009", 9L);
+        assertThat(condition.backward()).isFalse();
     }
 
     @Test
-    @DisplayName("로트별 재고 목록은 page·size·sort를 생략하면 1페이지, 20건, 기본 정렬(expiryDate,asc)이다")
+    @DisplayName("로트별 재고 목록은 size·sort·cursor를 생략하면 첫 페이지, 20건, 기본 정렬(expiryDate,asc)이다")
     void inventoriesByLot_defaultPaging() throws Exception {
         when(inventoryQueryUseCase.searchInventoriesByLot(any(InventoryLotSearchCondition.class), any(), any()))
-                .thenReturn(new PageResult<>(List.of(), 1, 20, 0, "expiryDate,asc"));
+                .thenReturn(new CursorResult<>(List.of(), 20, "expiryDate,asc", null, null));
 
         mockMvc.perform(get("/api/v1/inventory/by-lot"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.pageInfo.totalPages").value(0))
-                .andExpect(jsonPath("$.data.pageInfo.sort").value("expiryDate,asc"));
+                .andExpect(jsonPath("$.data.cursorInfo.hasNext").value(false))
+                .andExpect(jsonPath("$.data.cursorInfo.hasPrev").value(false))
+                .andExpect(jsonPath("$.data.cursorInfo.nextCursor").isEmpty())
+                .andExpect(jsonPath("$.data.cursorInfo.sort").value("expiryDate,asc"));
 
-        ArgumentCaptor<PageCondition> captor = ArgumentCaptor.forClass(PageCondition.class);
+        ArgumentCaptor<CursorCondition> captor = ArgumentCaptor.forClass(CursorCondition.class);
         verify(inventoryQueryUseCase).searchInventoriesByLot(any(InventoryLotSearchCondition.class), captor.capture(), any());
-        assertThat(captor.getValue().page()).isEqualTo(1);
+        assertThat(captor.getValue().first()).isTrue();
         assertThat(captor.getValue().size()).isEqualTo(20);
         assertThat(captor.getValue().sortLabel()).isEqualTo("expiryDate,asc");
     }
@@ -480,7 +490,14 @@ class InventoryControllerTest {
                 .andExpect(status().isBadRequest());
         mockMvc.perform(get("/api/v1/inventory/by-lot").param("size", "101"))
                 .andExpect(status().isBadRequest());
-        mockMvc.perform(get("/api/v1/inventory/by-lot").param("page", "0"))
+        mockMvc.perform(get("/api/v1/inventory/by-lot").param("cursor", "not-a-cursor"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("VALIDATION_ERROR"));
+        // 다른 정렬로 만든 커서는 거절한다
+        CursorCondition byLotNumber = CursorCondition.of(5, "lotNumber,asc", null, InventoryController.LOT_VIEW_SORT);
+        String lotNumberCursor = CursorResult.of(List.of("x"), List.of(List.<Object>of("LOT-009", 9L)), true, byLotNumber)
+                .nextCursor();
+        mockMvc.perform(get("/api/v1/inventory/by-lot").param("sort", "skuCode,asc").param("cursor", lotNumberCursor))
                 .andExpect(status().isBadRequest());
 
         verifyNoInteractions(inventoryQueryUseCase);

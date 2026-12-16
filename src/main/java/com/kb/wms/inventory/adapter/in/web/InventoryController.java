@@ -15,10 +15,12 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.kb.wms.common.paging.CursorCondition;
 import com.kb.wms.common.paging.PageCondition;
 import com.kb.wms.common.paging.SortDirection;
 import com.kb.wms.common.paging.SortSpec;
 import com.kb.wms.common.response.ApiResponse;
+import com.kb.wms.common.response.CursorResponse;
 import com.kb.wms.common.response.ItemsResponse;
 import com.kb.wms.common.response.PageResponse;
 import com.kb.wms.common.security.AuthenticatedUser;
@@ -91,7 +93,10 @@ public class InventoryController {
             .tieBreaker("ws.sectionId", "s.skuId")
             .build();
 
-    /** 로트별 정렬 규칙. 기본은 유통기한 임박순(없으면 뒤로). 유통기한은 재고 행의 정렬용 복사본(ADR-037)으로 정렬한다. */
+    /**
+     * 로트별 정렬 규칙. 기본은 유통기한 임박순(없으면 뒤로). 유통기한은 재고 행의 정렬용 복사본(ADR-037)으로 정렬한다.
+     * 커서 페이징은 정렬 값을 비교하므로 null이 있으면 안 된다. 실사 일시는 없으면 가장 이른 값으로 본다(오름차순에서 앞).
+     */
     static final SortSpec LOT_VIEW_SORT = SortSpec.builder()
             .field("expiryDate", "il.lotExpirySortDate")
             .field("lotNumber", "l.lotNumber")
@@ -101,7 +106,7 @@ public class InventoryController {
             .field("allocatedQuantity", "il.allocatedQuantity")
             .field("availableQuantity", "(case when il.qualityStatus = com.kb.wms.inventory.domain.enums.QualityStatus.AVAILABLE and l.status = com.kb.wms.inventory.domain.enums.LotStatus.AVAILABLE then il.onHandQuantity - il.allocatedQuantity else 0L end)")
             .field("qualityStatus", "il.qualityStatus")
-            .field("lastCountedAt", "il.lastCountedAt")
+            .field("lastCountedAt", "coalesce(il.lastCountedAt, {ts '1900-01-01 00:00:00'})")
             .defaultOrder("expiryDate", SortDirection.ASC)
             .tieBreaker("il.inventoryLotId")
             .build();
@@ -166,7 +171,7 @@ public class InventoryController {
     }
 
     @GetMapping("/api/v1/inventory/by-lot")
-    public ApiResponse<PageResponse<InventoryLotViewResponse>> getInventoriesByLot(
+    public ApiResponse<CursorResponse<InventoryLotViewResponse>> getInventoriesByLot(
             @AuthenticationPrincipal AuthenticatedUser principal,
             @RequestParam(required = false) Long skuId,
             @RequestParam(required = false) Long warehouseId,
@@ -174,14 +179,14 @@ public class InventoryController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate expiringBefore,
             @RequestParam(required = false) QualityStatus qualityStatus,
             @RequestParam(required = false) Boolean includeEmpty,
-            @RequestParam(required = false) Integer page,
             @RequestParam(required = false) Integer size,
-            @RequestParam(required = false) String sort) {
-        PageCondition pageCondition = PageCondition.of(page, size, sort, LOT_VIEW_SORT);
-        return ApiResponse.ok(PageResponse.of(
+            @RequestParam(required = false) String sort,
+            @RequestParam(required = false) String cursor) {
+        CursorCondition cursorCondition = CursorCondition.of(size, sort, cursor, LOT_VIEW_SORT);
+        return ApiResponse.ok(CursorResponse.of(
                 inventoryQueryUseCase.searchInventoriesByLot(InventoryLotSearchCondition.unscoped(
                         skuId, warehouseId, sectionId, null, expiringBefore, qualityStatus, includeEmpty),
-                        pageCondition, principal),
+                        cursorCondition, principal),
                 InventoryLotViewResponse::from));
     }
 

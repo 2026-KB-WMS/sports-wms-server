@@ -5,6 +5,8 @@ import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.kb.wms.common.paging.CursorCondition;
+import com.kb.wms.common.paging.CursorResult;
 import com.kb.wms.common.paging.PageCondition;
 import com.kb.wms.common.paging.PageResult;
 import com.kb.wms.common.paging.PeriodRequirement;
@@ -75,9 +77,9 @@ public class InventoryQueryService implements InventoryQueryUseCase {
     }
 
     @Override
-    public PageResult<InventoryLotView> searchInventoriesByLot(InventoryLotSearchCondition condition, PageCondition page,
-                                                               AuthenticatedUser actor) {
-        return inventoryQueryRepository.findLotViews(scopedLotCondition(condition, actor), page);
+    public CursorResult<InventoryLotView> searchInventoriesByLot(InventoryLotSearchCondition condition,
+                                                                 CursorCondition cursor, AuthenticatedUser actor) {
+        return inventoryQueryRepository.findLotViews(scopedLotCondition(condition, actor), cursor);
     }
 
     private InventoryLotSearchCondition scopedLotCondition(InventoryLotSearchCondition condition, AuthenticatedUser actor) {
