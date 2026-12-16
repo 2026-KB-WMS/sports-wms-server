@@ -17,11 +17,11 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.kb.wms.common.security.AuthenticatedUser;
-import com.kb.wms.common.paging.PageCondition;
+import com.kb.wms.common.paging.CursorCondition;
 import com.kb.wms.common.paging.SortDirection;
 import com.kb.wms.common.paging.SortSpec;
 import com.kb.wms.common.response.ApiResponse;
-import com.kb.wms.common.response.PageResponse;
+import com.kb.wms.common.response.CursorResponse;
 import com.kb.wms.inbound.adapter.in.web.dto.request.InboundCancelRequest;
 import com.kb.wms.inbound.adapter.in.web.dto.request.InboundInspectRequest;
 import com.kb.wms.inbound.adapter.in.web.dto.request.InboundRegisterRequest;
@@ -61,13 +61,15 @@ import lombok.RequiredArgsConstructor;
 public class InboundController {
 
     /** 목록 정렬 규칙. 기본은 도착 일시 최신순. */
-    private static final SortSpec LIST_SORT = SortSpec.builder()
+    /** 저장소 테스트가 정렬 필드마다 커서를 확인하려고 공개한다. */
+    public static final SortSpec LIST_SORT = SortSpec.builder()
             .field("arrivedAt", "i.arrivedAt")
-            .field("receivedAt", "i.receivedAt")
+            // 입고 완료 전에는 없다. 커서 비교를 위해 없는 행을 가장 이른 값으로 본다(오름차순이면 앞)
+            .field("receivedAt", "coalesce(i.receivedAt, {ts '1970-01-01 00:00:00'})")
             .field("status", "i.status")
             .field("inboundNo", "i.inboundNo")
             .field("warehouseName", "w.name")
-            .field("lineCount", "count(l)")
+            .field("lineCount", "(select count(l) from InboundLineJpaEntity l where l.inboundId = i.inboundId)")
             .defaultOrder("arrivedAt", SortDirection.DESC)
             .tieBreaker("i.inboundId")
             .build();
@@ -86,7 +88,7 @@ public class InboundController {
     }
 
     @GetMapping
-    public ApiResponse<PageResponse<InboundSummaryResponse>> getInbounds(
+    public ApiResponse<CursorResponse<InboundSummaryResponse>> getInbounds(
             @AuthenticationPrincipal AuthenticatedUser principal,
             @RequestParam(required = false) InboundStatus status,
             @RequestParam(required = false) Long warehouseId,
@@ -95,14 +97,14 @@ public class InboundController {
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime arrivedFrom,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime arrivedTo,
-            @RequestParam(required = false) Integer page,
             @RequestParam(required = false) Integer size,
-            @RequestParam(required = false) String sort) {
-        PageCondition pageCondition = PageCondition.of(page, size, sort, LIST_SORT);
-        return ApiResponse.ok(PageResponse.of(
+            @RequestParam(required = false) String sort,
+            @RequestParam(required = false) String cursor) {
+        CursorCondition cursorCondition = CursorCondition.of(size, sort, cursor, LIST_SORT);
+        return ApiResponse.ok(CursorResponse.of(
                 inboundUseCase.getInbounds(InboundSearchCondition.unscoped(
                         status, warehouseId, purchaseOrderId, supplierOrderId, keyword, arrivedFrom, arrivedTo),
-                        pageCondition, principal),
+                        cursorCondition, principal),
                 InboundSummaryResponse::from));
     }
 

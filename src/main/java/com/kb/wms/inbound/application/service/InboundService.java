@@ -10,8 +10,8 @@ import com.kb.wms.common.documentno.DocumentNoIssuer;
 import com.kb.wms.common.documentno.DocumentNoType;
 import com.kb.wms.common.exception.BusinessException;
 import com.kb.wms.common.exception.ErrorCode;
-import com.kb.wms.common.paging.PageCondition;
-import com.kb.wms.common.paging.PageResult;
+import com.kb.wms.common.paging.CursorCondition;
+import com.kb.wms.common.paging.CursorResult;
 import com.kb.wms.common.paging.PeriodRequirement;
 import com.kb.wms.common.security.AuthenticatedUser;
 import com.kb.wms.inbound.application.port.in.InboundUseCase;
@@ -116,8 +116,8 @@ public class InboundService implements InboundUseCase {
     }
 
     @Override
-    public PageResult<InboundSummary> getInbounds(InboundSearchCondition condition, PageCondition page,
-                                                  AuthenticatedUser actor) {
+    public CursorResult<InboundSummary> getInbounds(InboundSearchCondition condition, CursorCondition cursor,
+                                                    AuthenticatedUser actor) {
         List<Long> scope = actor.warehouseScope(condition.warehouseId());
         if (condition.arrivedFrom() != null && condition.arrivedTo() != null
                 && condition.arrivedFrom().isAfter(condition.arrivedTo())) {
@@ -142,7 +142,7 @@ public class InboundService implements InboundUseCase {
         return inboundQueryRepository.search(new InboundSearchCondition(
                 condition.status(), condition.warehouseId(), condition.purchaseOrderId(),
                 condition.supplierOrderId(), condition.keyword(),
-                condition.arrivedFrom(), condition.arrivedTo(), scope), page);
+                condition.arrivedFrom(), condition.arrivedTo(), scope), cursor);
     }
 
     @Override

@@ -1,7 +1,7 @@
 # Inbound 도메인 API 명세 (공급처 · 창고 발주 · 입고)
 
 > 기준은 레포. 2026-10-02 Notion(최종 수정 2026-09-24 \~ 10-02)에서 이전. 공통 규칙은 [conventions.md](conventions.md) 참고.
-> Base path: `/api/v1/suppliers`, `/api/v1/purchase-orders`, `/api/v1/inbounds`. 창고 발주·공급처 발주서·입고 목록은 `page`·`size`·`sort`와 `data.pageInfo`를 지원하고([ADR-032](../adr/032-pagination-and-sorting.md), 공통 규칙은 [conventions.md](conventions.md)), 나머지 목록(공급처, SKU별 공급처, 구역 후보)은 `data.items`만 반환한다(페이징 없음). 404는 도메인별 코드 사용.
+> Base path: `/api/v1/suppliers`, `/api/v1/purchase-orders`, `/api/v1/inbounds`. 창고 발주·공급처 발주서 목록은 `page`·`size`·`sort`와 `data.pageInfo`를, 입고 목록은 커서 페이징(`size`·`sort`·`cursor`와 `data.cursorInfo`, #409)을 지원하고([ADR-032](../adr/032-pagination-and-sorting.md), 공통 규칙은 [conventions.md](conventions.md)), 나머지 목록(공급처, SKU별 공급처, 구역 후보)은 `data.items`만 반환한다(페이징 없음). 404는 도메인별 코드 사용.
 > 상태 전이는 [docs/domain/inbound.md](../domain/inbound.md) 참고.
 
 ## 범위
@@ -247,11 +247,11 @@
 
 ### GET /inbounds (P1)
 
-- Query: `status`(ARRIVED/INSPECTING/COMPLETED/CANCELED), `warehouseId`, `purchaseOrderId`, `keyword`(입고 번호·발주 번호, 대소문자 무시 부분 일치), `arrivedFrom`, `arrivedTo`(ISO-8601, 이상·이하), `page`, `size`, `sort`
+- Query: `status`(ARRIVED/INSPECTING/COMPLETED/CANCELED), `warehouseId`, `purchaseOrderId`, `keyword`(입고 번호·발주 번호, 대소문자 무시 부분 일치), `arrivedFrom`, `arrivedTo`(ISO-8601, 이상·이하), `size`, `sort`, `cursor`
 - **기간 필수**: `arrivedFrom`와 `arrivedTo`를 모두 보내야 하고 범위는 최대 92일이다(`arrivedTo` > `arrivedFrom` + 92일이면 400 `VALIDATION_ERROR`). 면제: `purchaseOrderId` 또는 `supplierOrderId`를 지정했거나 `status`가 `ARRIVED`·`INSPECTING`. 총 건수 계산을 인덱스 범위 스캔으로 끝내기 위한 규칙이다([ADR-032](../adr/032-pagination-and-sorting.md)).
-- 정렬: 기본은 `arrivedAt` 내림차순(같으면 `inboundId` 내림차순). `sort` 가능 필드: `arrivedAt`, `receivedAt`, `status`, `inboundNo`, `warehouseName`, `lineCount`. 응답은 `data.items`와 `data.pageInfo`. 검수 항목이 없는 입고도 포함한다.
+- 정렬: 기본은 `arrivedAt` 내림차순(같으면 `inboundId` 내림차순). `sort` 가능 필드: `arrivedAt`, `receivedAt`, `status`, `inboundNo`, `warehouseName`, `lineCount`. `receivedAt`은 완료 전이라 없는 입고를 가장 이른 값으로 보고 정렬한다(오름차순이면 앞). **커서 페이징**이다(2026-12-16, #409): 응답은 `data.items`와 `data.cursorInfo`이고 전체 건수와 페이지 번호는 없다. 다음·이전 페이지는 `cursorInfo.nextCursor`·`prevCursor`를 `cursor`로 보낸다. 검수 항목이 없는 입고도 포함한다.
 - 응답 항목: `inboundId, inboundNo, purchaseOrderId, purchaseOrderNo, supplierId, supplierName, warehouseId, warehouseName, status, arrivedAt, receivedAt, receivedBy, receivedByName, lineCount`(검수 항목 수, `ARRIVED`면 0)
-- 에러: 400(status 값·일시 형식 오류. `arrivedFrom`이 `arrivedTo`보다 늦음. `page`·`size` 범위, 허용되지 않은 `sort`), 403(비담당 창고), 404 `WAREHOUSE_NOT_FOUND`/`PURCHASE_ORDER_NOT_FOUND`(존재하지 않는 `warehouseId`·`purchaseOrderId` 필터)
+- 에러: 400(status 값·일시 형식 오류. `arrivedFrom`이 `arrivedTo`보다 늦음. `size` 범위, 허용되지 않은 `sort`, 읽을 수 없거나 다른 `sort`로 만든 `cursor`), 403(비담당 창고), 404 `WAREHOUSE_NOT_FOUND`/`PURCHASE_ORDER_NOT_FOUND`(존재하지 않는 `warehouseId`·`purchaseOrderId` 필터)
 
 ### GET /inbounds/{inboundId} (P1)
 
