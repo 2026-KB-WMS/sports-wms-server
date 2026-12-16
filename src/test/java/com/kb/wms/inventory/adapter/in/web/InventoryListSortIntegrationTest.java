@@ -56,11 +56,14 @@ class InventoryListSortIntegrationTest {
     }
 
     @Test
-    @DisplayName("구역별 재고 목록은 허용된 모든 정렬 필드로 조회된다")
+    @DisplayName("구역별 재고 목록은 허용된 모든 정렬 필드로 커서 조회된다")
     void inventoriesBySection_allSortFields() {
         // 서비스는 창고·구역을 필수로 받아 존재를 확인하므로, 빈 DB에서는 쿼리 포트를 직접 부른다.
-        forEachSort(InventoryController.SECTION_SORT, page -> inventoryQueryRepository.findSectionSummaries(
-                InventorySectionSearchCondition.unscoped(null, null, null, null, null), page));
+        forEachCursorSort(InventoryController.SECTION_SORT, Map.of("warehouseId", 1L, "warehouseName", "창고",
+                "sectionCode", "A", "skuCode", "SKU", "skuName", "상품", "categoryName", "라켓",
+                "totalQuantity", 1L, "availableQuantity", 1L, "allocatedQuantity", 1L, "defectiveQuantity", 1L),
+                cursor -> inventoryQueryRepository.findSectionSummaries(
+                        InventorySectionSearchCondition.unscoped(null, 1L, null, null, null), cursor));
     }
 
     @Test

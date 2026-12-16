@@ -128,12 +128,68 @@ public class InventoryQueryPersistenceAdapter implements InventoryQueryRepositor
     }
 
     @Override
-    public PageResult<InventorySectionSummary> findSectionSummaries(InventorySectionSearchCondition condition,
-                                                                    PageCondition page) {
-        return PageAdapter.toPageResult(inventoryLotJpaRepository.findSectionSummaries(
-                condition.warehouseId(), condition.sectionId(), condition.categoryId(), condition.skuId(),
-                scoped(condition.warehouseIds()), scopeIds(condition.warehouseIds()), keyword(condition.keyword()),
-                PageAdapter.toPageable(page)), page);
+    public CursorResult<InventorySectionSummary> findSectionSummaries(InventorySectionSearchCondition condition,
+                                                                      CursorCondition cursor) {
+        Long sectionId = condition.sectionId();
+        if (sectionId == null) {
+            throw new IllegalArgumentException("구역별 재고는 구역 하나로 좁혀 조회한다(sectionId 필수)");
+        }
+        // 구역이 하나라 한 SKU가 한 행이다. 1단계는 SKU ID를 정렬순으로 고르고, 2단계는 그 SKU의 구역 합계만 읽는다.
+        String keyword = keyword(condition.keyword());
+        String properties = String.join(" ", cursor.orders().stream().map(SortOrder::property).toList());
+        boolean byQuantity = properties.contains("sum(");
+        Map<String, Object> params = new HashMap<>();
+        params.put("sectionId", sectionId);
+        StringBuilder jpql = new StringBuilder();
+        if (byQuantity) {
+            // 수량 합계 정렬: 구역의 재고 행을 SKU별로 묶어 정렬한다. 합계는 묶은 뒤에 나오므로 커서 조건은 having에 붙는다.
+            jpql.append("from InventoryLotJpaEntity il join LotJpaEntity l on l.lotId = il.lotId"
+                    + " join ProductSkuJpaEntity s on s.skuId = l.skuId"
+                    + " join WarehouseSectionJpaEntity ws on ws.sectionId = il.sectionId");
+        } else {
+            // SKU·창고·구역 컬럼 정렬: 구역에 재고가 있는 SKU를 SKU 순서로 고른다(구역 전체를 합산하지 않는다).
+            jpql.append("from ProductSkuJpaEntity s join WarehouseSectionJpaEntity ws on ws.sectionId = :sectionId");
+        }
+        if (properties.contains("w.")) {
+            jpql.append(" join WarehouseJpaEntity w on w.warehouseId = ws.warehouseId");
+        }
+        if (condition.categoryId() != null || properties.contains("c.")) {
+            jpql.append(" join ProductJpaEntity p on p.productId = s.productId"
+                    + " join CategoryJpaEntity c on c.categoryId = p.categoryId");
+        }
+        if (byQuantity) {
+            jpql.append(" where il.onHandQuantity > 0 and il.sectionId = :sectionId");
+        } else {
+            jpql.append(" where exists (select 1 from InventoryLotJpaEntity il join LotJpaEntity l on l.lotId = il.lotId"
+                    + " where il.sectionId = :sectionId and l.skuId = s.skuId and il.onHandQuantity > 0)");
+        }
+        if (condition.warehouseId() != null) {
+            jpql.append(" and ws.warehouseId = :warehouseId");
+            params.put("warehouseId", condition.warehouseId());
+        }
+        if (scoped(condition.warehouseIds())) {
+            jpql.append(" and ws.warehouseId in :warehouseIds");
+            params.put("warehouseIds", scopeIds(condition.warehouseIds()));
+        }
+        if (condition.categoryId() != null) {
+            jpql.append(" and c.categoryId = :categoryId");
+            params.put("categoryId", condition.categoryId());
+        }
+        if (condition.skuId() != null) {
+            jpql.append(" and s.skuId = :skuId");
+            params.put("skuId", condition.skuId());
+        }
+        if (keyword != null) {
+            jpql.append(" and (lower(s.skuCode) like lower(concat('%', :keyword, '%'))"
+                    + " or lower(s.name) like lower(concat('%', :keyword, '%')))");
+            params.put("keyword", keyword);
+        }
+        if (byQuantity) {
+            jpql.append(" group by s.skuId, ws.sectionId having 1 = 1");
+        }
+        return KeysetPager.page(entityManager, "s.skuId", jpql.toString(), params, cursor,
+                ids -> inventoryLotJpaRepository.findSectionSummariesBySkuIds(sectionId, ids),
+                InventorySectionSummary::skuId);
     }
 
     @Override

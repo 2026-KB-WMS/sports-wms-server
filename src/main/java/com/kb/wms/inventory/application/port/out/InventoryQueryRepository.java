@@ -35,8 +35,12 @@ public interface InventoryQueryRepository {
     /** 커서 페이징(ADR-032 개정, #417). 전체 건수를 세지 않는다. */
     CursorResult<InventorySkuSummary> findSkuSummaries(InventorySearchCondition condition, CursorCondition cursor);
 
-    /** 보유 0 행은 제외 */
-    PageResult<InventorySectionSummary> findSectionSummaries(InventorySectionSearchCondition condition, PageCondition page);
+    /**
+     * 보유 0 행은 제외. 커서 페이징(ADR-032 개정, #419)이고 전체 건수를 세지 않는다.
+     * 구역 하나의 SKU별 합계라 {@code sectionId}가 있어야 한다(API도 창고·구역 필수, #398).
+     */
+    CursorResult<InventorySectionSummary> findSectionSummaries(InventorySectionSearchCondition condition,
+                                                               CursorCondition cursor);
 
     /** 커서 페이징(ADR-032 개정, #407). 전체 건수를 세지 않는다. */
     CursorResult<InventoryLotView> findLotViews(InventoryLotSearchCondition condition, CursorCondition cursor);

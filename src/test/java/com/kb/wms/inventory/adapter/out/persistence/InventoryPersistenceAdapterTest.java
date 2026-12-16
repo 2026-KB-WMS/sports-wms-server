@@ -84,7 +84,7 @@ class InventoryPersistenceAdapterTest {
 
     private static final CursorCondition LOT_PAGE = TestPages.firstCursor(TestPages.order("l.lotId", SortDirection.ASC));
 
-    private static final PageCondition SECTION_PAGE = TestPages.firstPage(TestPages.order("ws.sectionCode", SortDirection.ASC), TestPages.order("ws.sectionId", SortDirection.ASC), TestPages.order("s.skuId", SortDirection.ASC));
+    private static final CursorCondition SECTION_PAGE = TestPages.firstCursor(TestPages.order("ws.sectionCode", SortDirection.ASC), TestPages.order("ws.sectionId", SortDirection.ASC), TestPages.order("s.skuId", SortDirection.ASC));
 
     private static final PageCondition LOW_PAGE = TestPages.firstPage(TestPages.order("(s.safetyStockQuantity - coalesce(a.available, 0L))", SortDirection.DESC), TestPages.order("s.skuCode", SortDirection.ASC), TestPages.order("s.skuId", SortDirection.ASC));
 
@@ -680,59 +680,67 @@ class InventoryPersistenceAdapterTest {
         inventory(sectionR2, lotX2, QualityStatus.AVAILABLE, 20L, 0L);
         inventoryLotRepository.save(InventoryLot.open(
                 sectionR1, lot(shoesSku, "LOT-X0", null), QualityStatus.AVAILABLE));  // 보유 0은 제외
+        inventory(sectionR1, lot(shoesSku, "LOT-X3", null), QualityStatus.AVAILABLE, 5L, 0L);
         entityManager.flush();
         entityManager.clear();
 
-        List<InventorySectionSummary> all = inventoryQueryRepository.findSectionSummaries(
-                InventorySectionSearchCondition.unscoped(null, null, null, null, null), SECTION_PAGE).items().stream()
+        // 구역 하나의 SKU별 합계다. 기본 정렬(창고·구역 코드·SKU 코드)이면 R1에서 SKU-X1 → SKU-X2 순서다.
+        List<InventorySectionSummary> r1 = inventoryQueryRepository.findSectionSummaries(
+                InventorySectionSearchCondition.unscoped(null, sectionR1, null, null, null), SECTION_PAGE).items().stream()
                 .filter(r -> r.skuId().equals(racketSku) || r.skuId().equals(shoesSku)).toList();
+        assertThat(r1).extracting(InventorySectionSummary::skuCode).containsExactly("SKU-X1", "SKU-X2");
+        InventorySectionSummary racketR1 = r1.get(0);
+        assertThat(racketR1.sectionCode()).isEqualTo("R1");
+        assertThat(racketR1.warehouseName()).isEqualTo("서울 물류센터");
+        assertThat(racketR1.categoryName()).isEqualTo("라켓");
+        assertThat(racketR1.totalQuantity()).isEqualTo(40L);
+        assertThat(racketR1.allocatedQuantity()).isEqualTo(10L);
+        assertThat(racketR1.availableQuantity()).isEqualTo(30L);
+        assertThat(racketR1.defectiveQuantity()).isEqualTo(0L);
+        // 보유 0 행(LOT-X0)은 합산에서 빠진다
+        assertThat(r1.get(1).totalQuantity()).isEqualTo(5L);
 
-        // 창고1 D1 → 창고1 R1 → 창고2 R2 순서
-        assertThat(all).extracting(InventorySectionSummary::sectionCode, InventorySectionSummary::skuCode)
-                .containsExactly(
-                        org.assertj.core.groups.Tuple.tuple("D1", "SKU-X1"),
-                        org.assertj.core.groups.Tuple.tuple("R1", "SKU-X1"),
-                        org.assertj.core.groups.Tuple.tuple("R2", "SKU-X2"));
-        InventorySectionSummary r1 = all.get(1);
-        assertThat(r1.warehouseName()).isEqualTo("서울 물류센터");
-        assertThat(r1.categoryName()).isEqualTo("라켓");
-        assertThat(r1.totalQuantity()).isEqualTo(40L);
-        assertThat(r1.allocatedQuantity()).isEqualTo(10L);
-        assertThat(r1.availableQuantity()).isEqualTo(30L);
-        assertThat(r1.defectiveQuantity()).isEqualTo(0L);
-        assertThat(all.get(0).defectiveQuantity()).isEqualTo(3L);
-        assertThat(all.get(0).availableQuantity()).isEqualTo(0L);
+        InventorySectionSummary racketD1 = inventoryQueryRepository.findSectionSummaries(
+                InventorySectionSearchCondition.unscoped(null, sectionD1, null, racketSku, null), SECTION_PAGE).items()
+                .getFirst();
+        assertThat(racketD1.defectiveQuantity()).isEqualTo(3L);
+        assertThat(racketD1.availableQuantity()).isEqualTo(0L);
 
-        // 카테고리 필터
+        // 카테고리·키워드 필터
         assertThat(inventoryQueryRepository.findSectionSummaries(
-                InventorySectionSearchCondition.unscoped(null, null, shoes, null, null), SECTION_PAGE).items())
+                InventorySectionSearchCondition.unscoped(null, sectionR1, shoes, null, null), SECTION_PAGE).items())
                 .extracting(InventorySectionSummary::skuId).containsExactly(shoesSku);
-        // 구역·창고·SKU 키워드 필터
         assertThat(inventoryQueryRepository.findSectionSummaries(
-                InventorySectionSearchCondition.unscoped(null, sectionD1, null, racketSku, null), SECTION_PAGE).items())
-                .extracting(InventorySectionSummary::sectionCode).containsExactly("D1");
-        assertThat(inventoryQueryRepository.findSectionSummaries(
-                InventorySectionSearchCondition.unscoped(warehouse2, null, null, null, "러닝화"), SECTION_PAGE).items())
+                InventorySectionSearchCondition.unscoped(warehouse2, sectionR2, null, null, "러닝화"), SECTION_PAGE).items())
                 .extracting(InventorySectionSummary::skuId).containsExactly(shoesSku);
+        // 창고가 구역과 다르면 비어 있다
+        assertThat(inventoryQueryRepository.findSectionSummaries(
+                InventorySectionSearchCondition.unscoped(warehouse1, sectionR2, null, null, null), SECTION_PAGE).items())
+                .isEmpty();
         // 담당 창고 범위: 창고2만 담당이면 창고1 구역은 보이지 않고, 빈 목록이면 비어 있다
         assertThat(inventoryQueryRepository.findSectionSummaries(
-                new InventorySectionSearchCondition(null, null, null, null, null, List.of(warehouse2)), SECTION_PAGE).items())
-                .extracting(InventorySectionSummary::warehouseId).containsOnly(warehouse2);
+                new InventorySectionSearchCondition(null, sectionR1, null, null, null, List.of(warehouse2)), SECTION_PAGE).items())
+                .isEmpty();
         assertThat(inventoryQueryRepository.findSectionSummaries(
-                new InventorySectionSearchCondition(null, null, null, null, null, List.of()), SECTION_PAGE).items()).isEmpty();
+                new InventorySectionSearchCondition(null, sectionR2, null, null, null, List.of(warehouse2)), SECTION_PAGE).items())
+                .extracting(InventorySectionSummary::skuId).contains(shoesSku);
+        assertThat(inventoryQueryRepository.findSectionSummaries(
+                new InventorySectionSearchCondition(null, sectionR1, null, null, null, List.of()), SECTION_PAGE).items())
+                .isEmpty();
 
-        // 페이징·집계 정렬: 구역+SKU 행 수로 전체 건수를 세고, 합계 수량으로 정렬한다 (창고1의 라켓 SKU: R1 40, D1 3)
-        PageCondition byTotal = TestPages.firstPage(
+        // 합계 수량 정렬: R1에서 라켓(40) → 러닝화(5)
+        CursorCondition byTotal = TestPages.firstCursor(
                 TestPages.order("sum(il.onHandQuantity)", SortDirection.DESC),
                 TestPages.order("ws.sectionId", SortDirection.ASC), TestPages.order("s.skuId", SortDirection.ASC));
-        InventorySectionSearchCondition racketInWarehouse1 =
-                InventorySectionSearchCondition.unscoped(warehouse1, null, null, racketSku, null);
-        var first = inventoryQueryRepository.findSectionSummaries(racketInWarehouse1, new PageCondition(1, 1, byTotal.orders()));
-        var second = inventoryQueryRepository.findSectionSummaries(racketInWarehouse1, new PageCondition(2, 1, byTotal.orders()));
-        assertThat(first.items()).extracting(InventorySectionSummary::sectionCode).containsExactly("R1");
-        assertThat(second.items()).extracting(InventorySectionSummary::sectionCode).containsExactly("D1");
-        assertThat(first.totalElements()).isEqualTo(2);
-        assertThat(first.totalPages()).isEqualTo(2);
+        InventorySectionSearchCondition inR1 = new InventorySectionSearchCondition(
+                null, sectionR1, null, null, null, List.of(warehouse1));
+        var byTotalItems = inventoryQueryRepository.findSectionSummaries(inR1, byTotal).items().stream()
+                .filter(r -> r.skuId().equals(racketSku) || r.skuId().equals(shoesSku)).toList();
+        assertThat(byTotalItems).extracting(InventorySectionSummary::skuId).containsExactly(racketSku, shoesSku);
+
+        // 정렬 필드마다 다음 커서로 끝까지, 이전 커서로 처음까지 돌아온 순서가 한 번에 읽은 순서와 같다
+        TestPages.assertCursorWalk(InventoryController.SECTION_SORT, 2,
+                cursor -> inventoryQueryRepository.findSectionSummaries(inR1, cursor), InventorySectionSummary::skuId);
     }
 
     private Long category(String code, String name) {

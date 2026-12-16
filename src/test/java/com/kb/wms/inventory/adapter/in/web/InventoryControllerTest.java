@@ -131,7 +131,7 @@ class InventoryControllerTest {
         InventorySectionSummary summary = new InventorySectionSummary(4L, "서울센터", 5L, "A-01", "1구역",
                 3L, "SKU-001", "상품A", "EA", 7L, "라켓", 100L, 80L, 20L, 0L);
         when(inventoryQueryUseCase.getInventoriesBySection(any(InventorySectionSearchCondition.class), any(), any()))
-                .thenReturn(TestPages.resultOf(List.of(summary)));
+                .thenReturn(TestPages.cursorResultOf(List.of(summary)));
 
         mockMvc.perform(get("/api/v1/inventory/by-section").param("categoryId", "7"))
                 .andExpect(status().isOk())
@@ -374,49 +374,50 @@ class InventoryControllerTest {
     }
 
     @Test
-    @DisplayName("구역별 재고 목록은 page·size·sort를 페이지 조건으로 넘기고 pageInfo를 담아 반환한다")
+    @DisplayName("구역별 재고 목록은 size·sort·cursor를 커서 조건으로 넘기고 cursorInfo를 담아 반환한다")
     void inventoriesBySection_paging() throws Exception {
+        CursorCondition base = CursorCondition.of(5, "skuName,asc", null, InventoryController.SECTION_SORT);
+        String cursor = CursorResult.of(List.of("x"), List.of(List.<Object>of("상품A", 5L, 9L)), true, base).nextCursor();
         when(inventoryQueryUseCase.getInventoriesBySection(any(InventorySectionSearchCondition.class), any(), any()))
-                .thenReturn(new PageResult<>(List.of(), 2, 5, 11, "skuName,asc"));
+                .thenReturn(new CursorResult<>(List.of(), 5, "skuName,asc", "next-c", "prev-c"));
 
-        mockMvc.perform(get("/api/v1/inventory/by-section").param("page", "2").param("size", "5").param("sort", "skuName,asc"))
+        mockMvc.perform(get("/api/v1/inventory/by-section").param("size", "5").param("sort", "skuName,asc").param("cursor", cursor))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items").isEmpty())
-                .andExpect(jsonPath("$.data.pageInfo.page").value(2))
-                .andExpect(jsonPath("$.data.pageInfo.size").value(5))
-                .andExpect(jsonPath("$.data.pageInfo.totalElements").value(11))
-                .andExpect(jsonPath("$.data.pageInfo.totalPages").value(3))
-                .andExpect(jsonPath("$.data.pageInfo.sort").value("skuName,asc"));
+                .andExpect(jsonPath("$.data.pageInfo").doesNotExist())
+                .andExpect(jsonPath("$.data.cursorInfo.size").value(5))
+                .andExpect(jsonPath("$.data.cursorInfo.sort").value("skuName,asc"))
+                .andExpect(jsonPath("$.data.cursorInfo.nextCursor").value("next-c"))
+                .andExpect(jsonPath("$.data.cursorInfo.prevCursor").value("prev-c"));
 
-        ArgumentCaptor<PageCondition> captor = ArgumentCaptor.forClass(PageCondition.class);
+        ArgumentCaptor<CursorCondition> captor = ArgumentCaptor.forClass(CursorCondition.class);
         verify(inventoryQueryUseCase).getInventoriesBySection(any(InventorySectionSearchCondition.class), captor.capture(), any());
-        PageCondition page = captor.getValue();
-        assertThat(page.page()).isEqualTo(2);
-        assertThat(page.size()).isEqualTo(5);
-        assertThat(page.orders()).extracting(SortOrder::property).containsExactly("s.name", "ws.sectionId", "s.skuId");
-        assertThat(page.orders()).extracting(SortOrder::direction).containsOnly(SortDirection.ASC);
+        assertThat(captor.getValue().size()).isEqualTo(5);
+        assertThat(captor.getValue().orders()).extracting(SortOrder::property).containsExactly("s.name", "ws.sectionId", "s.skuId");
+        assertThat(captor.getValue().orders()).extracting(SortOrder::direction).containsOnly(SortDirection.ASC);
+        assertThat(captor.getValue().after()).containsExactly("상품A", 5L, 9L);
     }
 
     @Test
-    @DisplayName("구역별 재고 목록은 page·size·sort를 생략하면 1페이지, 20건, 기본 정렬(warehouseId,asc)이다")
+    @DisplayName("구역별 재고 목록은 size·sort·cursor를 생략하면 첫 페이지, 20건, 기본 정렬(warehouseId,asc)이다")
     void inventoriesBySection_defaultPaging() throws Exception {
         when(inventoryQueryUseCase.getInventoriesBySection(any(InventorySectionSearchCondition.class), any(), any()))
-                .thenReturn(new PageResult<>(List.of(), 1, 20, 0, "warehouseId,asc"));
+                .thenReturn(new CursorResult<>(List.of(), 20, "warehouseId,asc", null, null));
 
         mockMvc.perform(get("/api/v1/inventory/by-section"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.pageInfo.totalPages").value(0))
-                .andExpect(jsonPath("$.data.pageInfo.sort").value("warehouseId,asc"));
+                .andExpect(jsonPath("$.data.cursorInfo.hasNext").value(false))
+                .andExpect(jsonPath("$.data.cursorInfo.sort").value("warehouseId,asc"));
 
-        ArgumentCaptor<PageCondition> captor = ArgumentCaptor.forClass(PageCondition.class);
+        ArgumentCaptor<CursorCondition> captor = ArgumentCaptor.forClass(CursorCondition.class);
         verify(inventoryQueryUseCase).getInventoriesBySection(any(InventorySectionSearchCondition.class), captor.capture(), any());
-        assertThat(captor.getValue().page()).isEqualTo(1);
+        assertThat(captor.getValue().first()).isTrue();
         assertThat(captor.getValue().size()).isEqualTo(20);
         assertThat(captor.getValue().sortLabel()).isEqualTo("warehouseId,asc");
     }
 
     @Test
-    @DisplayName("구역별 재고 목록의 허용되지 않은 sort 필드와 범위를 벗어난 page·size는 400을 반환한다")
+    @DisplayName("구역별 재고 목록의 허용되지 않은 sort 필드, 범위를 벗어난 size, 잘못된 cursor는 400을 반환한다")
     void inventoriesBySection_invalidPaging() throws Exception {
         mockMvc.perform(get("/api/v1/inventory/by-section").param("sort", "unknown,asc"))
                 .andExpect(status().isBadRequest())
@@ -425,7 +426,7 @@ class InventoryControllerTest {
                 .andExpect(status().isBadRequest());
         mockMvc.perform(get("/api/v1/inventory/by-section").param("size", "101"))
                 .andExpect(status().isBadRequest());
-        mockMvc.perform(get("/api/v1/inventory/by-section").param("page", "0"))
+        mockMvc.perform(get("/api/v1/inventory/by-section").param("cursor", "not-a-cursor"))
                 .andExpect(status().isBadRequest());
 
         verifyNoInteractions(inventoryQueryUseCase);

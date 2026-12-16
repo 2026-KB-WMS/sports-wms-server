@@ -46,7 +46,7 @@ class InventoryQueryServiceTest {
     private static final java.time.LocalDateTime P_FROM = java.time.LocalDateTime.of(2026, 10, 1, 0, 0);
     private static final java.time.LocalDateTime P_TO = java.time.LocalDateTime.of(2026, 10, 7, 23, 59, 59);
 
-    private static final PageCondition SECTION_PAGE = TestPages.firstPage(TestPages.order("ws.sectionCode", SortDirection.ASC), TestPages.order("ws.sectionId", SortDirection.ASC), TestPages.order("s.skuId", SortDirection.ASC));
+    private static final CursorCondition SECTION_PAGE = TestPages.firstCursor(TestPages.order("ws.sectionCode", SortDirection.ASC), TestPages.order("ws.sectionId", SortDirection.ASC), TestPages.order("s.skuId", SortDirection.ASC));
 
     private static final PageCondition LOW_PAGE = TestPages.firstPage(TestPages.order("(s.safetyStockQuantity - coalesce(a.available, 0L))", SortDirection.DESC), TestPages.order("s.skuCode", SortDirection.ASC), TestPages.order("s.skuId", SortDirection.ASC));
 
@@ -291,7 +291,7 @@ class InventoryQueryServiceTest {
         when(inventoryQueryRepository.existsWarehouse(1L)).thenReturn(true);
         when(inventoryQueryRepository.existsSection(5L)).thenReturn(true);
         InventorySectionSearchCondition expected = new InventorySectionSearchCondition(1L, 5L, null, null, null, null);
-        when(inventoryQueryRepository.findSectionSummaries(expected, SECTION_PAGE)).thenReturn(TestPages.resultOf(List.of()));
+        when(inventoryQueryRepository.findSectionSummaries(expected, SECTION_PAGE)).thenReturn(TestPages.cursorResultOf(List.of()));
 
         inventoryQueryService.getInventoriesBySection(
                 InventorySectionSearchCondition.unscoped(1L, 5L, null, null, null), SECTION_PAGE, manager);
