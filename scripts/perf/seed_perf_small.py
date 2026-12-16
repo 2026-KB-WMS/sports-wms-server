@@ -26,6 +26,7 @@ import os
 import random
 import sys
 import time
+from datetime import datetime, timedelta
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
@@ -38,6 +39,13 @@ LOAD_USERS = (
     ('perfwm', 'WAREHOUSE_MANAGER', 'warehouse', '010-9100'),
     ('perfowner', 'STORE_OWNER', 'store', '010-9200'),
 )
+# 기간 필수 목록의 기간 파라미터 이름(ADR-032)
+PERIOD_PARAMS = {
+    '/inventory/transactions': ('createdFrom', 'createdTo'),
+    '/purchase-orders': ('createdFrom', 'createdTo'),
+    '/orders': ('requestedFrom', 'requestedTo'),
+    '/outbounds': ('createdFrom', 'createdTo'),
+}
 
 
 class PagedApi(base.Api):
@@ -56,6 +64,13 @@ class PagedApi(base.Api):
     def total(self, path, token):
         """페이징 목록의 전체 건수. 한 건만 읽어 pageInfo로 센다."""
         sep = '&' if '?' in path else '?'
+        period = PERIOD_PARAMS.get(path.split('?')[0])
+        if period:
+            # 기간 필수 목록(ADR-032). 시드 데이터는 모두 실행 시각이라 최근 29일 범위로 전부 센다.
+            now = datetime.now()
+            path += '%s%s=%s&%s=%s' % (sep, period[0], (now - timedelta(days=29)).isoformat(timespec='seconds'),
+                                        period[1], (now + timedelta(days=1)).isoformat(timespec='seconds'))
+            sep = '&'
         return super().get('%s%ssize=1' % (path, sep), token)['pageInfo']['totalElements']
 
 
