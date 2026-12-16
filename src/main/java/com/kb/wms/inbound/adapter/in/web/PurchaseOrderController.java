@@ -17,11 +17,11 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.kb.wms.common.security.AuthenticatedUser;
-import com.kb.wms.common.paging.PageCondition;
+import com.kb.wms.common.paging.CursorCondition;
 import com.kb.wms.common.paging.SortDirection;
 import com.kb.wms.common.paging.SortSpec;
 import com.kb.wms.common.response.ApiResponse;
-import com.kb.wms.common.response.PageResponse;
+import com.kb.wms.common.response.CursorResponse;
 import com.kb.wms.inbound.adapter.in.web.dto.request.PurchaseOrderCancelRequest;
 import com.kb.wms.inbound.adapter.in.web.dto.request.PurchaseOrderConfirmRequest;
 import com.kb.wms.inbound.adapter.in.web.dto.request.PurchaseOrderRegisterRequest;
@@ -59,14 +59,15 @@ import lombok.RequiredArgsConstructor;
 public class PurchaseOrderController {
 
     /** 목록 정렬 규칙. 기본은 등록 일시 최신순. */
-    private static final SortSpec LIST_SORT = SortSpec.builder()
+    /** 저장소 테스트가 정렬 필드마다 커서를 확인하려고 공개한다. 항목 수·합계는 상관 하위 쿼리다(#423). */
+    public static final SortSpec LIST_SORT = SortSpec.builder()
             .field("createdAt", "po.createdAt")
-            .field("expectedAt", "po.expectedAt")
+            .field("expectedAt", "coalesce(po.expectedAt, {ts '1970-01-01 00:00:00'})")
             .field("status", "po.status")
             .field("purchaseOrderNo", "po.purchaseOrderNo")
             .field("warehouseName", "w.name")
-            .field("lineCount", "count(l)")
-            .field("totalAmount", "sum(l.lineAmount)")
+            .field("lineCount", "(select count(l) from PurchaseOrderLineJpaEntity l where l.purchaseOrderId = po.purchaseOrderId)")
+            .field("totalAmount", "(select sum(l.lineAmount) from PurchaseOrderLineJpaEntity l where l.purchaseOrderId = po.purchaseOrderId)")
             .defaultOrder("createdAt", SortDirection.DESC)
             .tieBreaker("po.purchaseOrderId")
             .build();
@@ -86,7 +87,7 @@ public class PurchaseOrderController {
     }
 
     @GetMapping
-    public ApiResponse<PageResponse<PurchaseOrderSummaryResponse>> getPurchaseOrders(
+    public ApiResponse<CursorResponse<PurchaseOrderSummaryResponse>> getPurchaseOrders(
             @AuthenticationPrincipal AuthenticatedUser principal,
             @RequestParam(required = false) PurchaseOrderStatus status,
             @RequestParam(required = false) Long warehouseId,
@@ -94,13 +95,13 @@ public class PurchaseOrderController {
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime createdFrom,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime createdTo,
-            @RequestParam(required = false) Integer page,
             @RequestParam(required = false) Integer size,
-            @RequestParam(required = false) String sort) {
-        PageCondition pageCondition = PageCondition.of(page, size, sort, LIST_SORT);
-        return ApiResponse.ok(PageResponse.of(
+            @RequestParam(required = false) String sort,
+            @RequestParam(required = false) String cursor) {
+        CursorCondition cursorCondition = CursorCondition.of(size, sort, cursor, LIST_SORT);
+        return ApiResponse.ok(CursorResponse.of(
                 purchaseOrderUseCase.getPurchaseOrders(PurchaseOrderSearchCondition.unscoped(
-                        status, warehouseId, supplierId, keyword, createdFrom, createdTo), pageCondition, principal),
+                        status, warehouseId, supplierId, keyword, createdFrom, createdTo), cursorCondition, principal),
                 PurchaseOrderSummaryResponse::from));
     }
 

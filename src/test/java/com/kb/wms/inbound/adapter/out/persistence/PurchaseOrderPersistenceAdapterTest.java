@@ -1,9 +1,9 @@
 package com.kb.wms.inbound.adapter.out.persistence;
 
 import com.kb.wms.common.paging.TestPages;
-import com.kb.wms.common.paging.PageResult;
+import com.kb.wms.common.paging.CursorResult;
 import com.kb.wms.common.paging.SortDirection;
-import com.kb.wms.common.paging.PageCondition;
+import com.kb.wms.common.paging.CursorCondition;
 import com.kb.wms.auth.application.port.out.UserRepository;
 import com.kb.wms.auth.domain.entity.User;
 import com.kb.wms.common.security.UserRole;
@@ -25,6 +25,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.kb.wms.inbound.adapter.in.web.PurchaseOrderController;
 import com.kb.wms.inbound.application.port.in.query.PurchaseOrderSearchCondition;
 import com.kb.wms.inbound.application.port.in.result.PurchaseOrderLineView;
 import com.kb.wms.inbound.application.port.in.result.PurchaseOrderSummary;
@@ -59,66 +60,59 @@ import com.kb.wms.warehouse.domain.enums.WarehouseStatus;
 @TestPropertySource(properties = "spring.flyway.enabled=false")
 class PurchaseOrderPersistenceAdapterTest {
 
-    private static final PageCondition PAGE = TestPages.firstPage(
+    private static final CursorCondition PAGE = TestPages.firstCursor(
             TestPages.order("po.createdAt", SortDirection.DESC),
             TestPages.order("po.purchaseOrderId", SortDirection.DESC));
 
+    private static CursorCondition sortedBy(String field, SortDirection direction) {
+        return CursorCondition.of(null, field + "," + direction.name().toLowerCase(), null,
+                PurchaseOrderController.LIST_SORT);
+    }
+
     @Test
-    @DisplayName("페이지 크기만큼 자르고 전체 건수는 발주 건수로 센다 (항목이 여러 개여도 1건)")
-    void search_paging() {
-        PageCondition byNo = TestPages.firstPage(
-                TestPages.order("po.purchaseOrderNo", SortDirection.ASC),
-                TestPages.order("po.purchaseOrderId", SortDirection.ASC));
+    @DisplayName("크기만큼 자르고 다음 커서로 이어 읽는다 (항목이 여러 개여도 발주 1건이 한 행)")
+    void search_cursorPaging() {
         PurchaseOrderSearchCondition all = condition(null, null, null, null, null, null);
 
-        PageResult<PurchaseOrderSummary> first = queryRepository.search(all, new PageCondition(1, 2, byNo.orders()));
-        PageResult<PurchaseOrderSummary> second = queryRepository.search(all, new PageCondition(2, 2, byNo.orders()));
-
+        CursorResult<PurchaseOrderSummary> first = queryRepository.search(all,
+                CursorCondition.of(2, "purchaseOrderNo,asc", null, PurchaseOrderController.LIST_SORT));
         assertThat(first.items()).extracting(PurchaseOrderSummary::purchaseOrderId).containsExactly(po1, po2);
+        assertThat(first.hasNext()).isTrue();
+
+        CursorResult<PurchaseOrderSummary> second = queryRepository.search(all,
+                CursorCondition.of(2, "purchaseOrderNo,asc", first.nextCursor(), PurchaseOrderController.LIST_SORT));
         assertThat(second.items()).extracting(PurchaseOrderSummary::purchaseOrderId).containsExactly(po3);
-        // 항목 합계는 4행이지만 발주는 3건
-        assertThat(first.totalElements()).isEqualTo(3);
-        assertThat(first.totalPages()).isEqualTo(2);
+        assertThat(second.hasNext()).isFalse();
     }
 
     @Test
-    @DisplayName("전체 건수는 공급처 필터를 적용한 발주 건수다")
-    void search_pagingCountFollowsSupplierFilter() {
-        PageResult<PurchaseOrderSummary> result = queryRepository.search(
-                condition(null, null, supplier1, null, null, null), new PageCondition(1, 1, PAGE.orders()));
-
-        assertThat(result.items()).hasSize(1);
-        assertThat(result.totalElements()).isEqualTo(2);
-    }
-
-    @Test
-    @DisplayName("항목 수와 총액(집계)으로 정렬하고, 같은 값은 발주 ID로 순서를 고정한다")
+    @DisplayName("항목 수와 총액(하위 쿼리)으로 정렬하고, 같은 값은 발주 ID로 순서를 고정한다")
     void search_sortedByAggregate() {
         PurchaseOrderSearchCondition all = condition(null, null, null, null, null, null);
 
-        PageCondition byLineCount = TestPages.firstPage(
-                TestPages.order("count(l)", SortDirection.DESC), TestPages.order("po.purchaseOrderId", SortDirection.ASC));
-        PageCondition byAmount = TestPages.firstPage(
-                TestPages.order("sum(l.lineAmount)", SortDirection.DESC), TestPages.order("po.purchaseOrderId", SortDirection.DESC));
-
-        // 항목 수: PO1 2줄, PO2·PO3 1줄
-        assertThat(queryRepository.search(all, byLineCount).items())
-                .extracting(PurchaseOrderSummary::purchaseOrderId).containsExactly(po1, po2, po3);
+        // 항목 수: PO1 2줄, PO2·PO3 1줄 (같은 값은 ID 내림차순 보조 정렬)
+        assertThat(queryRepository.search(all, sortedBy("lineCount", SortDirection.DESC)).items())
+                .extracting(PurchaseOrderSummary::purchaseOrderId).containsExactly(po1, po3, po2);
         // 총액: PO1 200,000, PO2 10,000, PO3 10,000
-        PageResult<PurchaseOrderSummary> byTotal = queryRepository.search(all, byAmount);
-        assertThat(byTotal.items()).extracting(PurchaseOrderSummary::purchaseOrderId).containsExactly(po1, po3, po2);
-        assertThat(byTotal.totalElements()).isEqualTo(3);
+        assertThat(queryRepository.search(all, sortedBy("totalAmount", SortDirection.DESC)).items())
+                .extracting(PurchaseOrderSummary::purchaseOrderId).containsExactly(po1, po3, po2);
     }
 
     @Test
     @DisplayName("조인한 창고명으로 정렬하고, 같은 값은 발주 ID로 순서를 고정한다")
     void search_sortedByWarehouseName() {
-        PageCondition byWarehouse = TestPages.firstPage(
-                TestPages.order("w.name", SortDirection.DESC), TestPages.order("po.purchaseOrderId", SortDirection.DESC));
-
         // 서울(ID 내림차순) → 부산
-        assertThat(queryRepository.search(condition(null, null, null, null, null, null), byWarehouse).items())
+        assertThat(queryRepository.search(condition(null, null, null, null, null, null),
+                sortedBy("warehouseName", SortDirection.DESC)).items())
                 .extracting(PurchaseOrderSummary::purchaseOrderId).containsExactly(po3, po1, po2);
+    }
+
+    @Test
+    @DisplayName("정렬 필드마다 다음 커서로 끝까지, 이전 커서로 처음까지 돌아온 순서가 한 번에 읽은 순서와 같다")
+    void search_cursorWalkEverySort() {
+        TestPages.assertCursorWalk(PurchaseOrderController.LIST_SORT, 3,
+                cursor -> queryRepository.search(condition(null, null, null, null, null, null), cursor),
+                PurchaseOrderSummary::purchaseOrderId);
     }
 
     @Autowired UserRepository userRepository;

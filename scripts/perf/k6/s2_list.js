@@ -49,7 +49,7 @@ const TARGETS = {
     ['all', {}], ['warehouse', { warehouseId: 1 }], ['sku', { skuId: 'sku' }]] },
   inbounds: { path: '/inbounds', cursor: true, variants: [
     ['all', {}], ['status', { status: 'COMPLETED' }], ['warehouse', { warehouseId: 1 }]] },
-  'purchase-orders': { path: '/purchase-orders', paged: true, variants: [
+  'purchase-orders': { path: '/purchase-orders', cursor: true, variants: [
     ['all', {}], ['warehouse', { warehouseId: 1 }]] },
   skus: { path: '/products/skus', cursor: true, variants: [
     ['all', {}], ['next', {}], ['active', { isActive: true }], ['keyword', { keyword: 'PERF-S00001' }]] },

@@ -4,8 +4,8 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
-import com.kb.wms.common.paging.PageCondition;
-import com.kb.wms.common.paging.PageResult;
+import com.kb.wms.common.paging.CursorCondition;
+import com.kb.wms.common.paging.CursorResult;
 import com.kb.wms.inbound.application.port.in.query.PurchaseOrderSearchCondition;
 import com.kb.wms.inbound.application.port.in.result.PurchaseOrderLineView;
 import com.kb.wms.inbound.application.port.in.result.PurchaseOrderSummary;
@@ -21,7 +21,8 @@ import com.kb.wms.inbound.application.port.in.result.PurchaseOrderView;
 public interface PurchaseOrderQueryRepository {
 
     /** 페이지 조건의 정렬로 한 페이지를 돌려준다. 조건이 null이면 해당 조건은 무시한다. */
-    PageResult<PurchaseOrderSummary> search(PurchaseOrderSearchCondition condition, PageCondition page);
+    /** 커서 페이징(ADR-032 개정, #423). 전체 건수를 세지 않는다. */
+    CursorResult<PurchaseOrderSummary> search(PurchaseOrderSearchCondition condition, CursorCondition cursor);
 
     Optional<PurchaseOrderView> findView(Long purchaseOrderId);
 
