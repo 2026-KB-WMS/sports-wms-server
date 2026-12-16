@@ -1,7 +1,7 @@
 # Inventory API 명세
 
 > 기준은 레포. 2026-10-02 Notion(최종 수정 2026-09-24)에서 이전. 공통 규칙은 [conventions.md](conventions.md) 참고.
-> Base path: `/api/v1/inventory`, `/api/v1/lots`. 목록 API 중 `GET /inventory`, `/inventory/by-section`, `/inventory/by-lot`, `/inventory/low-stock`, `/inventory/transactions`, `/lots`는 `page`·`size`·`sort`와 `data.pageInfo`를 지원한다. `/inventory/{inventoryId}/transactions`는 페이징 없음(`data.items`/`items[]`만). 404는 도메인별 코드 사용.
+> Base path: `/api/v1/inventory`, `/api/v1/lots`. 목록 API 중 `GET /inventory`, `/inventory/by-section`, `/inventory/low-stock`, `/inventory/transactions`, `/lots`는 `page`·`size`·`sort`와 `data.pageInfo`를 지원하고, `/inventory/by-lot`은 커서 페이징(`size`·`sort`·`cursor`와 `data.cursorInfo`, #407)이다. `/inventory/{inventoryId}/transactions`는 페이징 없음(`data.items`/`items[]`만). 404는 도메인별 코드 사용.
 
 ## 구현 대비 메모
 
@@ -71,11 +71,11 @@
 
 ## GET /inventory/by-lot — 로트 단위 재고
 
-- Query: `skuId`, `warehouseId`, `sectionId`, `expiringBefore`(YYYY-MM-DD, 당일 포함), `qualityStatus`, `includeEmpty`(기본 false), `page`, `size`, `sort`. 응답은 `data.items`와 `data.pageInfo`([ADR-032](../adr/032-pagination-and-sorting.md), 공통 규칙은 [conventions.md](conventions.md)).
-- 정렬: 기본은 `expiryDate` 오름차순(유통기한 없는 로트는 뒤, 같으면 `inventoryLotId` 오름차순). `sort` 가능 필드: `expiryDate`, `lotNumber`, `skuCode`, `sectionCode`, `onHandQuantity`, `allocatedQuantity`, `availableQuantity`, `qualityStatus`, `lastCountedAt`. `expiryDate`는 유통기한 없는 행을 먼 미래로 보고 정렬하므로 내림차순이면 없는 행이 앞에 온다.
+- Query: `skuId`, `warehouseId`, `sectionId`, `expiringBefore`(YYYY-MM-DD, 당일 포함), `qualityStatus`, `includeEmpty`(기본 false), `size`, `sort`, `cursor`. **커서 페이징**이다(2026-12-16, #407): 응답은 `data.items`와 `data.cursorInfo`이고 전체 건수와 페이지 번호는 없다. 다음·이전 페이지는 `cursorInfo.nextCursor`·`prevCursor`를 `cursor`로 보낸다. `page`는 받지 않는다([ADR-032](../adr/032-pagination-and-sorting.md), 공통 규칙은 [conventions.md](conventions.md)).
+- 정렬: 기본은 `expiryDate` 오름차순(유통기한 없는 로트는 뒤, 같으면 `inventoryLotId` 오름차순). `sort` 가능 필드: `expiryDate`, `lotNumber`, `skuCode`, `sectionCode`, `onHandQuantity`, `allocatedQuantity`, `availableQuantity`, `qualityStatus`, `lastCountedAt`. `expiryDate`는 유통기한 없는 행을 먼 미래로 보고 정렬하므로 내림차순이면 없는 행이 앞에 온다. `lastCountedAt`은 실사 기록이 없는 행을 가장 이른 값으로 보고 정렬한다(오름차순이면 앞).
 - 응답 항목: `inventoryLotId, lotId, lotNumber, skuId, skuCode, skuName, warehouseId, sectionId, sectionCode, sectionName, onHandQuantity, allocatedQuantity, availableQuantity, qualityStatus, expiryDate, lastCountedAt`
 - Lot(마스터)과 InventoryLot(원장)을 조인. SKU 합산 없음. FEFO 피킹 기준 정렬. 기본적으로 보유 0 행 제외.
-- 에러: 400(expiringBefore 형식 등), 404(필터 대상 없음)
+- 에러: 400(expiringBefore 형식, 읽을 수 없거나 다른 `sort`로 만든 `cursor` 등), 404(필터 대상 없음)
 
 ## GET /inventory/low-stock — 안전 재고 미만 (P2)
 

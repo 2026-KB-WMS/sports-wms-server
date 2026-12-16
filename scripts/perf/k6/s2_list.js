@@ -10,6 +10,7 @@
 // 변형(variant)마다 요청 모양이 다르다. 결과는 variant 태그별로 나온다.
 //   all        필터 없음, 1페이지
 //   deep       필터 없음, 뒤쪽 페이지(전체의 80% 지점). offset 비용을 본다
+//   next       커서 페이징 목록에서 필터 없이, VU가 앞서 받은 nextCursor로 다음 페이지를 읽는다
 //   그 외      필터가 붙은 1페이지
 // 필터 값은 setup()에서 실제 데이터로 정한다. 페이징이 없는 목록(low-stock)은 응답 건수·바이트를 기록한다.
 import http from 'k6/http';
@@ -32,8 +33,9 @@ const TARGETS = {
   // 창고·구역이 필수다(#398). 구역은 setup에서 창고 1의 구역 중 하나로 정한다
   'by-section': { path: '/inventory/by-section', paged: true, variants: [
     ['section', { warehouseId: 1, sectionId: 'section' }], ['section-sku', { warehouseId: 1, sectionId: 'section', skuId: 'sku' }]] },
-  'by-lot': { path: '/inventory/by-lot', paged: true, variants: [
-    ['all', {}], ['deep', {}], ['warehouse', { warehouseId: 1 }], ['sku', { skuId: 'sku' }]] },
+  // 커서 페이징(#407). next는 VU마다 앞 응답의 nextCursor로 계속 다음 페이지를 읽는다(깊은 페이지 대신)
+  'by-lot': { path: '/inventory/by-lot', cursor: true, variants: [
+    ['all', {}], ['next', {}], ['warehouse', { warehouseId: 1 }], ['sku', { skuId: 'sku' }]] },
   // 창고가 필수이고 페이징된다(#397)
   'low-stock': { path: '/inventory/low-stock', paged: true, variants: [
     ['warehouse', { warehouseId: 1 }], ['warehouse2', { warehouseId: 2 }]] },
@@ -167,6 +169,7 @@ function durationSec(text) {
 
 let token = null;
 let loggedAt = 0;
+let nextCursor = null; // 커서 페이징 목록의 next 변형이 이어서 읽을 커서(VU마다)
 
 export default function (data) {
   if (!token || Date.now() - loggedAt > RELOGIN_MS) {
@@ -183,6 +186,10 @@ export default function (data) {
     params.size = SIZE;
     params.page = name === 'deep' ? data.deepPage : 1;
   }
+  if (cfg.cursor) {
+    params.size = SIZE;
+    if (name === 'next' && nextCursor) params.cursor = nextCursor;
+  }
   const res = http.get(`${BASE}${cfg.path}?${query(params)}`, {
     ...auth(token),
     tags: { name: cfg.path, target: TARGET, variant: name },
@@ -190,6 +197,9 @@ export default function (data) {
   if (!check(res, { '200': (r) => r.status === 200 })) {
     unexpected.add(1);
     return;
+  }
+  if (cfg.cursor && (name === 'all' || name === 'next')) {
+    nextCursor = res.json('data.cursorInfo.nextCursor') || null;
   }
   const items = res.json('data.items');
   respItems.add(Array.isArray(items) ? items.length : 0);

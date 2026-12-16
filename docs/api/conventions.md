@@ -34,6 +34,10 @@
   - 범위를 벗어난 `page`·`size`, 허용되지 않은 `sort` 필드·방향·형식(정렬 기준 둘 이상 포함)은 400 `VALIDATION_ERROR`다.
   - 어떤 정렬이든 마지막에 ID를 첫 정렬과 같은 방향으로 붙여 순서를 고정한다(같은 값이 많아도 페이지 사이에 행이 겹치거나 빠지지 않는다).
   - 기본 정렬은 각 명세의 "정렬" 항목에 적는다.
+- **커서 페이징 목록**(2026-12-16, #407, [ADR-032](../adr/032-pagination-and-sorting.md) 개정)은 `page` 대신 `cursor`를 받고 전체 건수를 주지 않는다. 적용한 목록은 각 API 문서에 "커서 페이징"으로 적는다(현재 `GET /inventory/by-lot`).
+  - `size`·`sort`는 위와 같다. `cursor`는 응답의 `cursorInfo.nextCursor`(다음 페이지) 또는 `prevCursor`(이전 페이지)를 그대로 보낸다. 생략하면 첫 페이지다. 화면은 커서 내용을 해석하지 않는다.
+  - 커서는 만든 때의 `sort`에 묶인다. 다른 `sort`와 함께 보내거나 읽을 수 없는 값이면 400 `VALIDATION_ERROR`다. 정렬을 바꾸면 커서 없이 첫 페이지부터 다시 읽는다. 필터는 확인하지 않으므로 필터를 바꿀 때도 커서를 버린다.
+  - `page`는 받지 않는다(보내도 무시).
 - **시간 기록 목록은 기간이 필수다**(2026-12-14, #394). 입고(`arrivedFrom`/`arrivedTo`), 출고·창고 발주·공급처 발주(`createdFrom`/`createdTo`), 재고 할당(`allocatedFrom`/`allocatedTo`), 지점 발주(`requestedFrom`/`requestedTo`)는 최대 92일, 재고 이력(`createdFrom`/`createdTo`)은 최대 30일이다(2026-12-15 #399, 처음 7일). 시작·종료가 없거나 범위를 넘으면 400 `VALIDATION_ERROR`다. 특정 문서·상품을 ID로 좁힌 호출이나 진행 중 상태만 보는 호출은 기간 없이 허용한다(목록별 면제는 각 API 문서). 상한은 달력 기준이라 시작 날짜 0시부터 종료 날짜 23:59:59까지 30일 또는 92일이 들어간다.
 - 일시 범위 필터(`createdFrom`/`createdTo`, `arrivedFrom`/`arrivedTo`, `requestedFrom`/`requestedTo`, `allocatedFrom`/`allocatedTo`)는 양 끝을 모두 포함한다(`>= from`, `<= to`). `expiringBefore`도 당일을 포함한다(`<=`).
 - 도메인별 필터 파라미터(예: `skuId`, `sectionId`, `expiringBefore`)는 각 엔드포인트 명세의 "Query Parameters"에서 개별 정의하고, 여기서 정한 페이지네이션 파라미터 이름은 그대로 재사용한다.
@@ -57,6 +61,14 @@
   }
   ```
   `totalElements`는 조건에 맞는 전체 건수, `totalPages`는 올림한 전체 페이지 수(항목이 없으면 0)다. `sort`는 실제 적용된 첫 정렬 기준이며, 요청에 `sort`가 없으면 기본 정렬이 내려가므로 화면이 정렬 화살표를 그릴 때 쓴다. 범위를 넘어선 `page`는 `items`가 빈 배열이고 `pageInfo`는 그대로 채워진다.
+- 커서 페이징 목록은 `pageInfo` 대신 `data.cursorInfo`를 포함한다.
+  ```json
+  "data": {
+    "items": [ ],
+    "cursorInfo": { "size": 20, "sort": "expiryDate,asc", "hasNext": true, "hasPrev": false, "nextCursor": "djE.ZXhw...", "prevCursor": null }
+  }
+  ```
+  `hasNext`·`hasPrev`가 false면 그 방향의 커서는 null이다. 전체 건수와 페이지 번호는 없다.
 - 생성(201) 응답은 `statusCode`가 `201`, `message`가 `"생성되었습니다."`이고 나머지 구조는 같다.
 - JSON 필드명은 요청·응답 모두 camelCase로 통일한다(`statusCode`, `errorCode`, `pageInfo`, `totalElements`, `totalPages` 등). 스네이크 케이스 필드는 쓰지 않는다. (2026-09-24 결정)
 

@@ -2,6 +2,8 @@ package com.kb.wms.inventory.application.port.in;
 
 import java.util.List;
 
+import com.kb.wms.common.paging.CursorCondition;
+import com.kb.wms.common.paging.CursorResult;
 import com.kb.wms.common.paging.PageCondition;
 import com.kb.wms.common.paging.PageResult;
 import com.kb.wms.common.security.AuthenticatedUser;
@@ -31,8 +33,9 @@ public interface InventoryQueryUseCase {
                                                                 PageCondition page,
                                                          AuthenticatedUser actor);
 
-    PageResult<InventoryLotView> searchInventoriesByLot(InventoryLotSearchCondition condition, PageCondition page,
-                                                        AuthenticatedUser actor);
+    /** 커서 페이징(ADR-032 개정, #407). 전체 건수를 세지 않는다. */
+    CursorResult<InventoryLotView> searchInventoriesByLot(InventoryLotSearchCondition condition, CursorCondition cursor,
+                                                          AuthenticatedUser actor);
 
     /** 페이지 없이 전체(로트 상세의 재고 행 등). */
     List<InventoryLotView> getInventoriesByLot(InventoryLotSearchCondition condition, AuthenticatedUser actor);

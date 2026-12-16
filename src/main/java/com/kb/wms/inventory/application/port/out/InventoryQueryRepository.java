@@ -3,6 +3,8 @@ package com.kb.wms.inventory.application.port.out;
 import java.util.List;
 import java.util.Optional;
 
+import com.kb.wms.common.paging.CursorCondition;
+import com.kb.wms.common.paging.CursorResult;
 import com.kb.wms.common.paging.PageCondition;
 import com.kb.wms.common.paging.PageResult;
 import com.kb.wms.inventory.application.port.in.query.InventoryLotSearchCondition;
@@ -35,7 +37,8 @@ public interface InventoryQueryRepository {
     /** 보유 0 행은 제외 */
     PageResult<InventorySectionSummary> findSectionSummaries(InventorySectionSearchCondition condition, PageCondition page);
 
-    PageResult<InventoryLotView> findLotViews(InventoryLotSearchCondition condition, PageCondition page);
+    /** 커서 페이징(ADR-032 개정, #407). 전체 건수를 세지 않는다. */
+    CursorResult<InventoryLotView> findLotViews(InventoryLotSearchCondition condition, CursorCondition cursor);
 
     /** 페이지 없이 전체. 유통기한 오름차순(없으면 뒤로), inventory_lot_id 오름차순 */
     List<InventoryLotView> findLotViews(InventoryLotSearchCondition condition);

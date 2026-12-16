@@ -1,9 +1,14 @@
 package com.kb.wms.inventory.adapter.out.persistence;
 
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import org.springframework.data.domain.Page;
@@ -14,10 +19,13 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
+import com.kb.wms.common.paging.CursorCondition;
+import com.kb.wms.common.paging.CursorResult;
 import com.kb.wms.common.paging.PageCondition;
 import com.kb.wms.common.paging.PageResult;
 import com.kb.wms.common.paging.SortDirection;
 import com.kb.wms.common.paging.SortOrder;
+import com.kb.wms.common.persistence.Keyset;
 import com.kb.wms.common.persistence.PageAdapter;
 import com.kb.wms.inventory.adapter.out.persistence.repository.InventoryLotJpaRepository;
 import com.kb.wms.inventory.adapter.out.persistence.repository.InventorySkuSummaryJpaRepository;
@@ -39,6 +47,9 @@ import com.kb.wms.inventory.application.port.in.result.LotSummary;
 import com.kb.wms.inventory.application.port.in.result.LowStockItem;
 import com.kb.wms.inventory.application.port.out.InventoryQueryRepository;
 
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
+import jakarta.persistence.TypedQuery;
 import lombok.RequiredArgsConstructor;
 
 @Component
@@ -49,6 +60,9 @@ public class InventoryQueryPersistenceAdapter implements InventoryQueryRepositor
     private final InventorySkuSummaryJpaRepository inventorySkuSummaryJpaRepository;
     private final InventoryTransactionJpaRepository inventoryTransactionJpaRepository;
     private final LotJpaRepository lotJpaRepository;
+
+    @PersistenceContext
+    private EntityManager entityManager;
 
     /** 재고 행의 정렬용 로트 유통기한(ADR-037). 없으면 9999-12-31이라 오름차순이면 임박순에 없는 행이 뒤로 간다. */
     private static final String EXPIRY_NULLS_LAST = "il.lotExpirySortDate";
@@ -97,38 +111,91 @@ public class InventoryQueryPersistenceAdapter implements InventoryQueryRepositor
     }
 
     @Override
-    public PageResult<InventoryLotView> findLotViews(InventoryLotSearchCondition condition, PageCondition page) {
-        Pageable pageable = PageAdapter.toPageable(page);
-        return PageAdapter.toPageResult(lotViewPageByIds(condition, pageable), page);
+    public CursorResult<InventoryLotView> findLotViews(InventoryLotSearchCondition condition, CursorCondition cursor) {
+        List<Object[]> rows = lotViewKeys(condition, cursor);
+        boolean more = rows.size() > cursor.size();
+        List<Object[]> page = new ArrayList<>(rows.subList(0, Math.min(rows.size(), cursor.size())));
+        if (cursor.backward()) {
+            Collections.reverse(page);
+        }
+        List<Long> ids = page.stream().map(r -> (Long) r[0]).toList();
+        Map<Long, InventoryLotView> byId = ids.isEmpty() ? Map.of()
+                : inventoryLotJpaRepository.findLotViewsByIds(ids).stream()
+                        .collect(Collectors.toMap(InventoryLotView::inventoryLotId, Function.identity()));
+        List<InventoryLotView> items = ids.stream().map(byId::get).toList();
+        List<List<Object>> keys = page.stream().map(r -> Arrays.asList(r).subList(1, r.length)).toList();
+        return CursorResult.of(items, keys, more, cursor);
     }
 
     /**
-     * 1단계: 정렬 기준은 하나(+ 동점 정렬 il.inventoryLotId)라, 그 기준이 있는 테이블만 조인해 ID를 뽑는다.
-     * 네 테이블을 다 조인하고 정렬하면 SKU·구역 코드 정렬이 1.6초, 필요한 테이블만 조인하면 0.4~0.7초다.
+     * 1단계: 정렬 기준이 있는 테이블만 조인해 기준 행 뒤의 재고 ID와 정렬 값을 {@code size + 1}건 읽는다.
+     * 전체 건수는 세지 않는다(ADR-032 개정, #407). 네 테이블을 다 조인하고 정렬하면 SKU·구역 코드 정렬이 1.6초,
+     * 필요한 테이블만 조인하면 0.4~0.7초다.
+     * SKU 조건은 로트와 조인해서 건다. {@code lot_id in (하위 쿼리)}로 걸면 유통기한 인덱스를 처음부터 끝까지(40만 행)
+     * 훑으며 SKU를 확인해 결과가 8건이어도 1.3초가 걸렸고, 조인하면 그 SKU의 로트에서 시작해 8ms다.
      */
-    private Page<Long> lotViewIds(InventoryLotSearchCondition condition, Pageable pageable) {
-        Long skuId = condition.skuId();
-        Long warehouseId = condition.warehouseId();
-        Long sectionId = condition.sectionId();
-        Long lotId = condition.lotId();
-        boolean includeEmpty = Boolean.TRUE.equals(condition.includeEmpty());
-        boolean scoped = scoped(condition.warehouseIds());
-        List<Long> scopeIds = scopeIds(condition.warehouseIds());
-        if (sortsOn(pageable, "s.")) {
-            return inventoryLotJpaRepository.findLotViewIdsBySkuColumns(skuId, warehouseId, sectionId, lotId,
-                    condition.expiringBefore(), condition.qualityStatus(), includeEmpty, scoped, scopeIds, pageable);
+    private List<Object[]> lotViewKeys(InventoryLotSearchCondition condition, CursorCondition cursor) {
+        String properties = cursor.orders().stream().map(SortOrder::property).collect(Collectors.joining(" "));
+        boolean joinSku = LOT_VIEW_SKU_ALIAS.matcher(properties).find();
+        boolean joinLot = joinSku || condition.skuId() != null || LOT_VIEW_LOT_ALIAS.matcher(properties).find();
+        boolean joinSection = LOT_VIEW_SECTION_ALIAS.matcher(properties).find();
+        Map<String, Object> params = new HashMap<>();
+        StringBuilder jpql = new StringBuilder("select il.inventoryLotId, ").append(Keyset.selectList(cursor))
+                .append(" from InventoryLotJpaEntity il");
+        if (joinLot) {
+            jpql.append(" join LotJpaEntity l on l.lotId = il.lotId");
         }
-        if (sortsOn(pageable, "ws.")) {
-            return inventoryLotJpaRepository.findLotViewIdsBySectionColumns(skuId, warehouseId, sectionId, lotId,
-                    condition.expiringBefore(), condition.qualityStatus(), includeEmpty, scoped, scopeIds, pageable);
+        if (joinSku) {
+            jpql.append(" join ProductSkuJpaEntity s on s.skuId = l.skuId");
         }
-        if (pageable.getSort().stream().allMatch(o -> o.getProperty().startsWith("il."))) {
-            return inventoryLotJpaRepository.findLotViewIdsByInventoryColumns(skuId, warehouseId, sectionId, lotId,
-                    condition.expiringBefore(), condition.qualityStatus(), includeEmpty, scoped, scopeIds, pageable);
+        if (joinSection) {
+            jpql.append(" join WarehouseSectionJpaEntity ws on ws.sectionId = il.sectionId");
         }
-        return inventoryLotJpaRepository.findLotViewIds(skuId, warehouseId, sectionId, lotId,
-                condition.expiringBefore(), condition.qualityStatus(), includeEmpty, scoped, scopeIds, pageable);
+        jpql.append(" where 1 = 1");
+        if (condition.skuId() != null) {
+            jpql.append(" and l.skuId = :skuId");
+            params.put("skuId", condition.skuId());
+        }
+        if (condition.warehouseId() != null) {
+            jpql.append(" and il.sectionId in (select ws2.sectionId from WarehouseSectionJpaEntity ws2"
+                    + " where ws2.warehouseId = :warehouseId)");
+            params.put("warehouseId", condition.warehouseId());
+        }
+        if (scoped(condition.warehouseIds())) {
+            jpql.append(" and il.sectionId in (select ws3.sectionId from WarehouseSectionJpaEntity ws3"
+                    + " where ws3.warehouseId in :warehouseIds)");
+            params.put("warehouseIds", scopeIds(condition.warehouseIds()));
+        }
+        if (condition.sectionId() != null) {
+            jpql.append(" and il.sectionId = :sectionId");
+            params.put("sectionId", condition.sectionId());
+        }
+        if (condition.lotId() != null) {
+            jpql.append(" and il.lotId = :lotId");
+            params.put("lotId", condition.lotId());
+        }
+        if (condition.expiringBefore() != null) {
+            jpql.append(" and il.lotExpirySortDate <= :expiringBefore");
+            params.put("expiringBefore", condition.expiringBefore());
+        }
+        if (condition.qualityStatus() != null) {
+            jpql.append(" and il.qualityStatus = :qualityStatus");
+            params.put("qualityStatus", condition.qualityStatus());
+        }
+        if (!Boolean.TRUE.equals(condition.includeEmpty())) {
+            jpql.append(" and il.onHandQuantity > 0");
+        }
+        jpql.append(Keyset.predicate(cursor, params)).append(Keyset.orderBy(cursor));
+        TypedQuery<Object[]> query = entityManager.createQuery(jpql.toString(), Object[].class)
+                .setMaxResults(cursor.size() + 1);
+        params.forEach(query::setParameter);
+        return query.getResultList();
     }
+
+    /** 로트별 재고 정렬 경로에 나오는 별칭. {@code il.}과 헷갈리지 않게 앞이 단어 문자가 아닌 경우만 본다. */
+    private static final Pattern LOT_VIEW_LOT_ALIAS = Pattern.compile("(?<![\\w.])l\\.");
+    private static final Pattern LOT_VIEW_SKU_ALIAS = Pattern.compile("(?<![\\w.])s\\.");
+    private static final Pattern LOT_VIEW_SECTION_ALIAS = Pattern.compile("(?<![\\w.])ws\\.");
 
     /** 로트 목록의 유통기한 정렬식. LotController의 정렬 규칙과 같아야 창고×로트 소속 경로를 탄다. */
     private static final String LOT_EXPIRY_SORT = "coalesce(l.expiryDate, {d '9999-12-31'})";
@@ -143,21 +210,6 @@ public class InventoryQueryPersistenceAdapter implements InventoryQueryRepositor
         return PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), Sort.by(pageable.getSort().stream()
                 .map(o -> o.withProperty(o.getProperty().equals(LOT_EXPIRY_SORT) ? "lw.lotExpirySortDate" : "lw.lotId"))
                 .toList()));
-    }
-
-    private static boolean sortsOn(Pageable pageable, String alias) {
-        return pageable.getSort().stream().anyMatch(o -> o.getProperty().startsWith(alias));
-    }
-
-    private Page<InventoryLotView> lotViewPageByIds(InventoryLotSearchCondition condition, Pageable pageable) {
-        Page<Long> idPage = lotViewIds(condition, pageable);
-        if (idPage.isEmpty()) {
-            return new PageImpl<>(List.of(), pageable, idPage.getTotalElements());
-        }
-        Map<Long, InventoryLotView> byId = inventoryLotJpaRepository.findLotViewsByIds(idPage.getContent()).stream()
-                .collect(Collectors.toMap(InventoryLotView::inventoryLotId, Function.identity()));
-        List<InventoryLotView> ordered = idPage.getContent().stream().map(byId::get).toList();
-        return new PageImpl<>(ordered, pageable, idPage.getTotalElements());
     }
 
     @Override

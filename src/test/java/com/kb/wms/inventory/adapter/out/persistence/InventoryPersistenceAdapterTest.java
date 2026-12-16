@@ -4,7 +4,9 @@ import com.kb.wms.inventory.application.port.in.result.InventoryTransactionView;
 import com.kb.wms.inventory.application.port.in.result.LotSummary;
 import com.kb.wms.common.paging.TestPages;
 import com.kb.wms.common.paging.SortDirection;
+import com.kb.wms.common.paging.SortOrder;
 import com.kb.wms.common.paging.PageResult;
+import com.kb.wms.common.paging.CursorCondition;
 import com.kb.wms.common.paging.PageCondition;
 import com.kb.wms.auth.application.port.out.UserRepository;
 import com.kb.wms.auth.domain.entity.User;
@@ -199,9 +201,9 @@ class InventoryPersistenceAdapterTest {
     void lotViews_sortByExpiryNullsLast() {
         String expiry = "il.lotExpirySortDate";
         InventoryLotSearchCondition all = InventoryLotSearchCondition.unscoped(null, null, null, null, null, null, false);
-        PageCondition asc = TestPages.firstPage(
+        CursorCondition asc = TestPages.firstCursor(
                 TestPages.order(expiry, SortDirection.ASC), TestPages.order("il.inventoryLotId", SortDirection.ASC));
-        PageCondition desc = TestPages.firstPage(
+        CursorCondition desc = TestPages.firstCursor(
                 TestPages.order(expiry, SortDirection.DESC), TestPages.order("il.inventoryLotId", SortDirection.DESC));
 
         // LOT-A(2027-01-01) 두 행이 먼저, 유통기한 없는 행은 뒤
@@ -210,9 +212,20 @@ class InventoryPersistenceAdapterTest {
         assertThat(inventoryQueryRepository.findLotViews(all, desc).items())
                 .extracting(InventoryLotView::inventoryLotId).containsExactly(invR1LotQ, invR2LotB, invD1LotA, invR1LotA);
 
-        var page2 = inventoryQueryRepository.findLotViews(all, new PageCondition(2, 3, asc.orders()));
+        // 커서로 넘겨도 같은 순서다: 3건 → 다음 1건 → 이전으로 돌아오면 처음 3건
+        CursorCondition size3 = TestPages.firstCursor(3, asc.orders().toArray(SortOrder[]::new));
+        var page1 = inventoryQueryRepository.findLotViews(all, size3);
+        assertThat(page1.items()).extracting(InventoryLotView::inventoryLotId).containsExactly(invR1LotA, invD1LotA, invR2LotB);
+        assertThat(page1.hasNext()).isTrue();
+        assertThat(page1.hasPrev()).isFalse();
+        var page2 = inventoryQueryRepository.findLotViews(all, TestPages.fromCursor(size3, page1.nextCursor()));
         assertThat(page2.items()).extracting(InventoryLotView::inventoryLotId).containsExactly(invR1LotQ);
-        assertThat(page2.totalElements()).isEqualTo(4);
+        assertThat(page2.hasNext()).isFalse();
+        assertThat(page2.hasPrev()).isTrue();
+        var back = inventoryQueryRepository.findLotViews(all, TestPages.fromCursor(size3, page2.prevCursor()));
+        assertThat(back.items()).extracting(InventoryLotView::inventoryLotId).containsExactly(invR1LotA, invD1LotA, invR2LotB);
+        assertThat(back.hasNext()).isTrue();
+        assertThat(back.hasPrev()).isFalse();
         // 페이지 없는 전체 조회도 같은 순서다
         assertThat(inventoryQueryRepository.findLotViews(all))
                 .extracting(InventoryLotView::inventoryLotId).containsExactly(invR1LotA, invD1LotA, invR2LotB, invR1LotQ);
@@ -249,57 +262,52 @@ class InventoryPersistenceAdapterTest {
     }
 
     @Test
-    @DisplayName("로트별 재고 페이지 조회: 창고·SKU·유통기한·담당 창고 조건이 목록과 건수에 같이 적용된다")
+    @DisplayName("로트별 재고 커서 조회: 창고·SKU·유통기한·담당 창고 조건이 적용된다")
     void lotViews_pagedFilters() {
-        PageCondition byId = TestPages.firstPage(TestPages.order("il.inventoryLotId", SortDirection.ASC));
+        CursorCondition byId = TestPages.firstCursor(TestPages.order("il.inventoryLotId", SortDirection.ASC));
 
         var byWarehouse = inventoryQueryRepository.findLotViews(
                 InventoryLotSearchCondition.unscoped(null, warehouse1, null, null, null, null, false), byId);
         assertThat(byWarehouse.items()).extracting(InventoryLotView::inventoryLotId)
                 .containsExactly(invR1LotA, invD1LotA, invR1LotQ);
-        assertThat(byWarehouse.totalElements()).isEqualTo(3);
 
         var expiring = inventoryQueryRepository.findLotViews(InventoryLotSearchCondition.unscoped(
                 skuA, null, null, null, LocalDate.of(2027, 6, 30), null, false), byId);
         assertThat(expiring.items()).extracting(InventoryLotView::inventoryLotId)
                 .containsExactly(invR1LotA, invD1LotA);
-        assertThat(expiring.totalElements()).isEqualTo(2);
 
         var scoped = inventoryQueryRepository.findLotViews(new InventoryLotSearchCondition(
                 null, null, null, null, null, null, false, List.of(warehouse2)), byId);
         assertThat(scoped.items()).extracting(InventoryLotView::inventoryLotId).containsExactly(invR2LotB);
-        assertThat(scoped.totalElements()).isEqualTo(1);
 
         assertThat(inventoryQueryRepository.findLotViews(InventoryLotSearchCondition.unscoped(
-                skuB, null, null, null, null, null, false), byId).totalElements()).isZero();
+                skuB, null, null, null, null, null, false), byId).items()).isEmpty();
     }
 
     @Test
-    @DisplayName("로트별 재고를 구역·재고 행·SKU 컬럼으로 정렬해도 순서와 조건, 건수가 맞다")
+    @DisplayName("로트별 재고를 구역·재고 행·SKU 컬럼으로 정렬해도 순서와 조건이 맞다")
     void lotViews_sortBySectionInventoryAndSkuColumns() {
-        PageCondition bySection = TestPages.firstPage(
+        CursorCondition bySection = TestPages.firstCursor(
                 TestPages.order("ws.sectionCode", SortDirection.ASC), TestPages.order("il.inventoryLotId", SortDirection.ASC));
         var section = inventoryQueryRepository.findLotViews(
                 InventoryLotSearchCondition.unscoped(null, warehouse1, null, null, null, null, false), bySection);
         assertThat(section.items()).extracting(InventoryLotView::inventoryLotId)
                 .containsExactly(invD1LotA, invR1LotA, invR1LotQ);
-        assertThat(section.totalElements()).isEqualTo(3);
 
-        PageCondition byOnHand = TestPages.firstPage(
+        CursorCondition byOnHand = TestPages.firstCursor(
                 TestPages.order("il.onHandQuantity", SortDirection.DESC), TestPages.order("il.inventoryLotId", SortDirection.DESC));
         var onHand = inventoryQueryRepository.findLotViews(
                 InventoryLotSearchCondition.unscoped(skuA, null, null, null, null, null, false), byOnHand);
         assertThat(onHand.items()).extracting(InventoryLotView::inventoryLotId)
                 .containsExactly(invR1LotA, invR2LotB, invR1LotQ, invD1LotA);
         assertThat(inventoryQueryRepository.findLotViews(InventoryLotSearchCondition.unscoped(
-                skuB, null, null, null, null, null, false), byOnHand).totalElements()).isZero();
+                skuB, null, null, null, null, null, false), byOnHand).items()).isEmpty();
 
-        PageCondition bySku = TestPages.firstPage(
+        CursorCondition bySku = TestPages.firstCursor(
                 TestPages.order("s.skuCode", SortDirection.ASC), TestPages.order("il.inventoryLotId", SortDirection.ASC));
         var sku = inventoryQueryRepository.findLotViews(new InventoryLotSearchCondition(
                 null, null, null, null, null, null, false, List.of(warehouse2)), bySku);
         assertThat(sku.items()).extracting(InventoryLotView::inventoryLotId).containsExactly(invR2LotB);
-        assertThat(sku.totalElements()).isEqualTo(1);
     }
 
     @Test

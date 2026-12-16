@@ -18,6 +18,8 @@ const BASE = (__ENV.BASE_URL || 'http://localhost:8080') + '/api/v1';
 const ADMIN_ID = __ENV.ADMIN_ID || 'admin';
 const ADMIN_PW = __ENV.ADMIN_PW;
 const PAGES_PER_LIST = 20; // 목록당 최대로 읽을 페이지 수(size=100)
+// 커서 페이징 목록의 ID 수집에 쓸 정렬. 정렬마다 앞쪽 몇 페이지를 읽어 서로 다른 행을 모은다
+const CURSOR_SORTS = ['expiryDate,asc', 'expiryDate,desc', 'lotNumber,asc', 'lotNumber,desc'];
 const RELOGIN_MS = 50 * 60 * 1000; // 토큰 만료 1시간보다 먼저 재로그인
 
 // 이름, 목록 경로, 목록 항목의 ID 필드, 단건 경로 템플릿, 구분(single | details)
@@ -102,15 +104,28 @@ export function setup() {
     if (idsByList[t.list]) continue;
     const first = http.get(`${BASE}${t.list}?size=100&page=1${periodQuery(t.list)}`, auth(token));
     if (first.status !== 200) fail(`${t.list} 조회 실패 ${first.status}`);
-    const totalPages = first.json('data.pageInfo.totalPages');
     const ids = [];
-    for (const p of spreadPages(totalPages)) {
-      const res = p === 1 ? first : http.get(`${BASE}${t.list}?size=100&page=${p}${periodQuery(t.list)}`, auth(token));
-      for (const item of res.json('data.items')) ids.push(item[t.idField]);
+    if (first.json('data.cursorInfo')) {
+      // 커서 페이징 목록(#407)은 페이지 번호로 건너뛸 수 없다. 정렬을 바꿔 가며 앞쪽 페이지를 읽어 범위를 넓힌다.
+      for (const sort of CURSOR_SORTS) {
+        let cursor = null;
+        for (let i = 0; i < PAGES_PER_LIST / CURSOR_SORTS.length; i++) {
+          const res = http.get(`${BASE}${t.list}?size=100&sort=${sort}${cursor ? `&cursor=${cursor}` : ''}`, auth(token));
+          for (const item of res.json('data.items')) ids.push(item[t.idField]);
+          cursor = res.json('data.cursorInfo.nextCursor');
+          if (!cursor) break;
+        }
+      }
+    } else {
+      const totalPages = first.json('data.pageInfo.totalPages');
+      for (const p of spreadPages(totalPages)) {
+        const res = p === 1 ? first : http.get(`${BASE}${t.list}?size=100&page=${p}${periodQuery(t.list)}`, auth(token));
+        for (const item of res.json('data.items')) ids.push(item[t.idField]);
+      }
     }
     if (ids.length === 0) fail(`${t.list}에 데이터가 없다. 시드를 먼저 실행한다.`);
     idsByList[t.list] = ids;
-    console.log(`${t.list}: ID ${ids.length}개 수집 (전체 ${first.json('data.pageInfo.totalElements')}건)`);
+    console.log(`${t.list}: ID ${ids.length}개 수집`);
   }
   return { idsByList };
 }
