@@ -26,8 +26,9 @@ import com.kb.wms.inventory.application.port.in.result.LowStockItem;
  */
 public interface InventoryQueryUseCase {
 
-    PageResult<InventorySkuSummary> getInventories(InventorySearchCondition condition, PageCondition page,
-                                                   AuthenticatedUser actor);
+    /** 커서 페이징(ADR-032 개정, #417). 전체 건수를 세지 않는다. */
+    CursorResult<InventorySkuSummary> getInventories(InventorySearchCondition condition, CursorCondition cursor,
+                                                     AuthenticatedUser actor);
 
     PageResult<InventorySectionSummary> getInventoriesBySection(InventorySectionSearchCondition condition,
                                                                 PageCondition page,

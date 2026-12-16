@@ -5,6 +5,7 @@ import com.kb.wms.inventory.application.port.in.result.InventoryTransactionView;
 import com.kb.wms.inventory.application.port.in.result.LotSummary;
 import com.kb.wms.common.paging.TestPages;
 import com.kb.wms.common.paging.SortDirection;
+import com.kb.wms.inventory.adapter.in.web.InventoryController;
 import com.kb.wms.common.paging.SortOrder;
 import com.kb.wms.common.paging.PageResult;
 import com.kb.wms.common.paging.CursorCondition;
@@ -87,7 +88,7 @@ class InventoryPersistenceAdapterTest {
 
     private static final PageCondition LOW_PAGE = TestPages.firstPage(TestPages.order("(s.safetyStockQuantity - coalesce(a.available, 0L))", SortDirection.DESC), TestPages.order("s.skuCode", SortDirection.ASC), TestPages.order("s.skuId", SortDirection.ASC));
 
-    private static final PageCondition SKU_PAGE = TestPages.firstPage(TestPages.order("s.skuCode", SortDirection.ASC), TestPages.order("s.skuId", SortDirection.ASC));
+    private static final CursorCondition SKU_PAGE = TestPages.firstCursor(TestPages.order("s.skuCode", SortDirection.ASC), TestPages.order("s.skuId", SortDirection.ASC));
 
     @Autowired private UserRepository userRepository;
     @Autowired private InventoryQueryRepository inventoryQueryRepository;
@@ -187,14 +188,13 @@ class InventoryPersistenceAdapterTest {
     }
 
     @Test
-    @DisplayName("SKU별 집계는 SKU 수로 전체 건수를 센다 (재고 행이 여러 개여도 1건)")
-    void skuSummaries_totalCountsSkus() {
+    @DisplayName("SKU별 집계는 SKU마다 한 행이다 (재고 행이 여러 개여도 1건이라 다음 페이지가 없다)")
+    void skuSummaries_oneRowPerSku() {
         var result = inventoryQueryRepository.findSkuSummaries(
-                InventorySearchCondition.unscoped(null, null, null), new PageCondition(1, 1, SKU_PAGE.orders()));
+                InventorySearchCondition.unscoped(null, null, null), TestPages.firstCursor(1, SKU_PAGE.orders().toArray(SortOrder[]::new)));
 
         assertThat(result.items()).hasSize(1);
-        assertThat(result.totalElements()).isEqualTo(1);
-        assertThat(result.totalPages()).isEqualTo(1);
+        assertThat(result.hasNext()).isFalse();
     }
 
     @Test
@@ -233,33 +233,34 @@ class InventoryPersistenceAdapterTest {
     }
 
     @Test
-    @DisplayName("SKU 집계를 수량 합계로 정렬하면 합계 순이고, 창고·키워드 조건이 목록·합계·건수에 같이 적용된다")
+    @DisplayName("SKU 집계를 수량 합계로 정렬하면 합계 순이고, 창고·키워드 조건이 목록·합계에 같이 적용되며, 커서로 정렬마다 앞뒤를 오간다")
     void skuSummaries_sortByQuantity() {
         inventory(sectionR1, lot(skuB, "LOT-SB", null), QualityStatus.AVAILABLE, 200L, 0L);
         summaryRecorder.applyPending();
         String total = "sum(x.totalQuantity)";
-        PageCondition desc = TestPages.firstPage(
+        CursorCondition desc = TestPages.firstCursor(
                 TestPages.order(total, SortDirection.DESC), TestPages.order("s.skuId", SortDirection.ASC));
-        PageCondition asc = TestPages.firstPage(
+        CursorCondition asc = TestPages.firstCursor(
                 TestPages.order(total, SortDirection.ASC), TestPages.order("s.skuId", SortDirection.ASC));
 
         var all = inventoryQueryRepository.findSkuSummaries(InventorySearchCondition.unscoped(null, null, null), desc);
         assertThat(all.items()).extracting(InventorySkuSummary::skuCode, InventorySkuSummary::totalQuantity)
                 .containsExactly(org.assertj.core.groups.Tuple.tuple("SKU-B", 200L),
                         org.assertj.core.groups.Tuple.tuple("SKU-A", 145L));
-        assertThat(all.totalElements()).isEqualTo(2);
 
         // 창고2에는 SKU-A(30)만 있다
         var warehouse = inventoryQueryRepository.findSkuSummaries(
                 InventorySearchCondition.unscoped(null, warehouse2, null), asc);
         assertThat(warehouse.items()).singleElement()
                 .satisfies(a -> assertThat(a.totalQuantity()).isEqualTo(30L));
-        assertThat(warehouse.totalElements()).isEqualTo(1);
 
         var keyword = inventoryQueryRepository.findSkuSummaries(
                 InventorySearchCondition.unscoped(null, null, "라켓"), desc);
         assertThat(keyword.items()).extracting(InventorySkuSummary::skuCode).containsExactly("SKU-A");
-        assertThat(keyword.totalElements()).isEqualTo(1);
+
+        // SKU 컬럼 정렬(SKU 테이블)과 수량 합계 정렬(having 조건) 모두 다음·이전 커서가 한 번에 읽은 순서와 같다
+        TestPages.assertCursorWalk(InventoryController.SKU_SORT, 2, cursor -> inventoryQueryRepository.findSkuSummaries(
+                InventorySearchCondition.unscoped(null, null, null), cursor), InventorySkuSummary::skuId);
     }
 
     @Test

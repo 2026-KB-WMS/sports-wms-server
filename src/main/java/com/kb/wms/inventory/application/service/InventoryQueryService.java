@@ -45,13 +45,13 @@ public class InventoryQueryService implements InventoryQueryUseCase {
     private final LotRepository lotRepository;
 
     @Override
-    public PageResult<InventorySkuSummary> getInventories(InventorySearchCondition condition, PageCondition page,
-                                                          AuthenticatedUser actor) {
+    public CursorResult<InventorySkuSummary> getInventories(InventorySearchCondition condition, CursorCondition cursor,
+                                                            AuthenticatedUser actor) {
         List<Long> scope = actor.warehouseScope(condition.warehouseId());
         validateSkuId(condition.skuId());
         validateWarehouseId(condition.warehouseId());
         return inventoryQueryRepository.findSkuSummaries(new InventorySearchCondition(
-                condition.skuId(), condition.warehouseId(), condition.keyword(), scope), page);
+                condition.skuId(), condition.warehouseId(), condition.keyword(), scope), cursor);
     }
 
     @Override

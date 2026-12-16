@@ -28,8 +28,8 @@ const RELOGIN_MS = 50 * 60 * 1000;
 // 필터 값이 'sku'면 setup에서 모은 SKU ID 중 하나를, 'section'이면 setup에서 정한 구역 ID를 쓴다.
 // 이름, 경로, 페이징 여부, 변형 목록. 변형은 [이름, 필터]
 const TARGETS = {
-  inventory: { path: '/inventory', paged: true, variants: [
-    ['all', {}], ['deep', {}], ['warehouse', { warehouseId: 1 }], ['sku', { skuId: 'sku' }], ['keyword', { keyword: 'PERF-S00001' }]] },
+  inventory: { path: '/inventory', cursor: true, variants: [
+    ['all', {}], ['next', {}], ['warehouse', { warehouseId: 1 }], ['sku', { skuId: 'sku' }], ['keyword', { keyword: 'PERF-S00001' }]] },
   // 창고·구역이 필수다(#398). 구역은 setup에서 창고 1의 구역 중 하나로 정한다
   'by-section': { path: '/inventory/by-section', paged: true, variants: [
     ['section', { warehouseId: 1, sectionId: 'section' }], ['section-sku', { warehouseId: 1, sectionId: 'section', skuId: 'sku' }]] },

@@ -48,10 +48,11 @@ class InventoryListSortIntegrationTest {
     @Autowired private com.kb.wms.inventory.application.port.out.InventoryQueryRepository inventoryQueryRepository;
 
     @Test
-    @DisplayName("SKU별 재고 목록은 허용된 모든 정렬 필드로 조회된다")
+    @DisplayName("SKU별 재고 목록은 허용된 모든 정렬 필드로 커서 조회된다")
     void inventories_allSortFields() {
-        forEachSort(InventoryController.SKU_SORT, page -> inventoryQueryUseCase.getInventories(
-                InventorySearchCondition.unscoped(null, null, null), page, HQ));
+        forEachCursorSort(InventoryController.SKU_SORT, Map.of("skuCode", "SKU", "skuName", "상품",
+                "totalQuantity", 1L, "availableQuantity", 1L, "allocatedQuantity", 1L, "defectiveQuantity", 1L),
+                cursor -> inventoryQueryUseCase.getInventories(InventorySearchCondition.unscoped(null, null, null), cursor, HQ));
     }
 
     @Test

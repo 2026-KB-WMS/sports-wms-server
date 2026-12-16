@@ -13,9 +13,7 @@ import java.util.stream.Collectors;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
@@ -69,37 +67,64 @@ public class InventoryQueryPersistenceAdapter implements InventoryQueryRepositor
     private static final String EXPIRY_NULLS_LAST = "il.lotExpirySortDate";
 
     @Override
-    public PageResult<InventorySkuSummary> findSkuSummaries(InventorySearchCondition condition, PageCondition page) {
-        Pageable pageable = PageAdapter.toPageable(page);
-        boolean scoped = scoped(condition.warehouseIds());
-        // SKU×창고 합계(ADR-036)에서 SKU를 정렬순으로 먼저 고르고 그 SKU의 합계만 읽는다. 정렬 기준은 하나라
-        // SKU 컬럼(s.*) 정렬이면 SKU 테이블 순서로, 아니면 수량 합계 정렬(동점 정렬 s.skuId)로 합계 행만으로 고른다.
-        if (pageable.getSort().stream().allMatch(o -> o.getProperty().startsWith("s."))) {
-            return PageAdapter.toPageResult(skuSummariesOf(inventorySkuSummaryJpaRepository.findSkuIdsBySkuColumns(
-                    condition.skuId(), condition.warehouseId(), scoped, scopeIds(condition.warehouseIds()),
-                    keyword(condition.keyword()), pageable), condition, pageable), page);
+    public CursorResult<InventorySkuSummary> findSkuSummaries(InventorySearchCondition condition, CursorCondition cursor) {
+        // SKU×창고 합계(ADR-036)에서 SKU를 정렬순으로 먼저 고르고 그 SKU의 합계만 읽는다. 전체 건수는 세지 않는다(#417).
+        String keyword = keyword(condition.keyword());
+        Map<String, Object> params = new HashMap<>();
+        Function<List<Long>, List<InventorySkuSummary>> loader = ids -> inventorySkuSummaryJpaRepository
+                .findSkuSummariesByIds(ids, condition.warehouseId(), scoped(condition.warehouseIds()),
+                        scopeIds(condition.warehouseIds()));
+        if (cursor.orders().stream().allMatch(o -> o.property().startsWith("s."))) {
+            // SKU 컬럼 정렬: 재고가 있는 SKU를 SKU 테이블 순서로 고른다(인덱스 순서로 앞 몇 건에서 멈춘다).
+            StringBuilder jpql = new StringBuilder("from ProductSkuJpaEntity s where 1 = 1");
+            if (condition.skuId() != null) {
+                jpql.append(" and s.skuId = :skuId");
+                params.put("skuId", condition.skuId());
+            }
+            if (keyword != null) {
+                jpql.append(" and (lower(s.skuCode) like lower(concat('%', :keyword, '%'))"
+                        + " or lower(s.name) like lower(concat('%', :keyword, '%')))");
+                params.put("keyword", keyword);
+            }
+            jpql.append(" and exists (select 1 from InventorySkuSummaryJpaEntity x where x.skuId = s.skuId")
+                    .append(summaryWarehouseFilter(condition, params)).append(")");
+            return KeysetPager.page(entityManager, "s.skuId", jpql.toString(), params, cursor, loader,
+                    InventorySkuSummary::skuId);
         }
-        Pageable bySummarySkuId = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(),
-                Sort.by(pageable.getSort().stream()
-                        .map(o -> o.getProperty().equals("s.skuId") ? o.withProperty("x.skuId") : o)
-                        .toList()));
-        return PageAdapter.toPageResult(skuSummariesOf(inventorySkuSummaryJpaRepository.findSkuIdsByQuantity(
-                condition.skuId(), condition.warehouseId(), scoped, scopeIds(condition.warehouseIds()),
-                keyword(condition.keyword()), bySummarySkuId), condition, pageable), page);
+        // 수량 합계 정렬: 합계 행을 SKU별로 묶어 정렬한다. 합계 값은 묶은 뒤에 나오므로 커서 조건은 having에 붙는다.
+        // 동점 정렬 s.skuId는 합계 행의 x.skuId로 바꿔 SKU 테이블을 조인하지 않는다.
+        CursorCondition bySummary = new CursorCondition(cursor.size(), cursor.orders().stream()
+                .map(o -> o.property().equals("s.skuId") ? new SortOrder(o.field(), "x.skuId", o.direction()) : o)
+                .toList(), cursor.after(), cursor.backward());
+        StringBuilder jpql = new StringBuilder("from InventorySkuSummaryJpaEntity x where 1 = 1");
+        if (condition.skuId() != null) {
+            jpql.append(" and x.skuId = :skuId");
+            params.put("skuId", condition.skuId());
+        }
+        jpql.append(summaryWarehouseFilter(condition, params));
+        if (keyword != null) {
+            jpql.append(" and x.skuId in (select s.skuId from ProductSkuJpaEntity s"
+                    + " where lower(s.skuCode) like lower(concat('%', :keyword, '%'))"
+                    + " or lower(s.name) like lower(concat('%', :keyword, '%')))");
+            params.put("keyword", keyword);
+        }
+        jpql.append(" group by x.skuId having 1 = 1");
+        return KeysetPager.page(entityManager, "x.skuId", jpql.toString(), params, bySummary, loader,
+                InventorySkuSummary::skuId);
     }
 
-    /** 2단계: 뽑아 둔 SKU의 합계를 읽어 1단계 순서대로 채운다. */
-    private Page<InventorySkuSummary> skuSummariesOf(Page<Long> idPage, InventorySearchCondition condition,
-                                                     Pageable pageable) {
-        List<InventorySkuSummary> ordered = List.of();
-        if (!idPage.isEmpty()) {
-            Map<Long, InventorySkuSummary> byId = inventorySkuSummaryJpaRepository.findSkuSummariesByIds(
-                    idPage.getContent(), condition.warehouseId(), scoped(condition.warehouseIds()),
-                    scopeIds(condition.warehouseIds()))
-                    .stream().collect(Collectors.toMap(InventorySkuSummary::skuId, Function.identity()));
-            ordered = idPage.getContent().stream().map(byId::get).toList();
+    /** 합계 행({@code x})의 창고 조건. 창고 필터와 담당 창고 범위를 함께 건다. */
+    private static String summaryWarehouseFilter(InventorySearchCondition condition, Map<String, Object> params) {
+        StringBuilder where = new StringBuilder();
+        if (condition.warehouseId() != null) {
+            where.append(" and x.warehouseId = :warehouseId");
+            params.put("warehouseId", condition.warehouseId());
         }
-        return new PageImpl<>(ordered, pageable, idPage.getTotalElements());
+        if (scoped(condition.warehouseIds())) {
+            where.append(" and x.warehouseId in :warehouseIds");
+            params.put("warehouseIds", scopeIds(condition.warehouseIds()));
+        }
+        return where.toString();
     }
 
     @Override

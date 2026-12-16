@@ -64,7 +64,8 @@ public class InventoryController {
     private final InventoryAdjustmentUseCase inventoryAdjustmentUseCase;
 
     /** 목록 정렬 규칙. 기본은 SKU 코드순. 수량은 SKU×창고 합계(x, ADR-036)의 합이다. */
-    static final SortSpec SKU_SORT = SortSpec.builder()
+    /** 저장소 테스트가 정렬 필드마다 커서를 확인하려고 공개한다. */
+    public static final SortSpec SKU_SORT = SortSpec.builder()
             .field("skuCode", "s.skuCode")
             .field("skuName", "s.name")
             .field("totalQuantity", "sum(x.totalQuantity)")
@@ -137,18 +138,18 @@ public class InventoryController {
             .build();
 
     @GetMapping("/api/v1/inventory")
-    public ApiResponse<PageResponse<InventorySkuSummaryResponse>> getInventories(
+    public ApiResponse<CursorResponse<InventorySkuSummaryResponse>> getInventories(
             @AuthenticationPrincipal AuthenticatedUser principal,
             @RequestParam(required = false) Long skuId,
             @RequestParam(required = false) Long warehouseId,
             @RequestParam(required = false) String keyword,
-            @RequestParam(required = false) Integer page,
             @RequestParam(required = false) Integer size,
-            @RequestParam(required = false) String sort) {
-        PageCondition pageCondition = PageCondition.of(page, size, sort, SKU_SORT);
-        return ApiResponse.ok(PageResponse.of(
+            @RequestParam(required = false) String sort,
+            @RequestParam(required = false) String cursor) {
+        CursorCondition cursorCondition = CursorCondition.of(size, sort, cursor, SKU_SORT);
+        return ApiResponse.ok(CursorResponse.of(
                 inventoryQueryUseCase.getInventories(
-                        InventorySearchCondition.unscoped(skuId, warehouseId, keyword), pageCondition, principal),
+                        InventorySearchCondition.unscoped(skuId, warehouseId, keyword), cursorCondition, principal),
                 InventorySkuSummaryResponse::from));
     }
 

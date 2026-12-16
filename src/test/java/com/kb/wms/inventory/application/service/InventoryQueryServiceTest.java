@@ -22,6 +22,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import com.kb.wms.common.paging.TestPages;
 import com.kb.wms.common.paging.SortDirection;
 import com.kb.wms.common.paging.PageResult;
+import com.kb.wms.common.paging.CursorCondition;
 import com.kb.wms.common.paging.PageCondition;
 import com.kb.wms.common.exception.BusinessException;
 import com.kb.wms.common.exception.ErrorCode;
@@ -49,7 +50,7 @@ class InventoryQueryServiceTest {
 
     private static final PageCondition LOW_PAGE = TestPages.firstPage(TestPages.order("(s.safetyStockQuantity - coalesce(a.available, 0L))", SortDirection.DESC), TestPages.order("s.skuCode", SortDirection.ASC), TestPages.order("s.skuId", SortDirection.ASC));
 
-    private static final PageCondition SKU_PAGE = TestPages.firstPage(TestPages.order("s.skuCode", SortDirection.ASC), TestPages.order("s.skuId", SortDirection.ASC));
+    private static final CursorCondition SKU_PAGE = TestPages.firstCursor(TestPages.order("s.skuCode", SortDirection.ASC), TestPages.order("s.skuId", SortDirection.ASC));
 
     private static final PageCondition TX_PAGE = TestPages.firstPage(TestPages.order("t.createdAt", SortDirection.DESC), TestPages.order("t.transactionId", SortDirection.DESC));
 
@@ -72,7 +73,7 @@ class InventoryQueryServiceTest {
         when(inventoryQueryRepository.existsSku(1L)).thenReturn(true);
         when(inventoryQueryRepository.existsWarehouse(2L)).thenReturn(true);
         List<InventorySkuSummary> expected = List.of();
-        when(inventoryQueryRepository.findSkuSummaries(condition, SKU_PAGE)).thenReturn(TestPages.resultOf(expected));
+        when(inventoryQueryRepository.findSkuSummaries(condition, SKU_PAGE)).thenReturn(TestPages.cursorResultOf(expected));
 
         List<InventorySkuSummary> result = inventoryQueryService.getInventories(condition, SKU_PAGE, HQ).items();
 
@@ -108,7 +109,7 @@ class InventoryQueryServiceTest {
     @DisplayName("필터 없이 조회하면 존재 검증 없이 목록을 조회한다")
     void getInventories_noFilter_skipsValidation() {
         InventorySearchCondition condition = InventorySearchCondition.unscoped(null, null, null);
-        when(inventoryQueryRepository.findSkuSummaries(condition, SKU_PAGE)).thenReturn(TestPages.resultOf(List.of()));
+        when(inventoryQueryRepository.findSkuSummaries(condition, SKU_PAGE)).thenReturn(TestPages.cursorResultOf(List.of()));
 
         inventoryQueryService.getInventories(condition, SKU_PAGE, HQ);
 
@@ -247,7 +248,7 @@ class InventoryQueryServiceTest {
     void list_warehouseManagerWithoutWarehouse_scopedToAssigned() {
         List<Long> scope = List.of(1L, 2L);
         when(inventoryQueryRepository.findSkuSummaries(new InventorySearchCondition(null, null, null, scope), SKU_PAGE))
-                .thenReturn(TestPages.resultOf(List.of()));
+                .thenReturn(TestPages.cursorResultOf(List.of()));
         when(inventoryQueryRepository.findLotViews(new InventoryLotSearchCondition(
                 null, null, null, null, null, null, null, scope))).thenReturn(List.of());
         when(inventoryQueryRepository.findTransactions(new InventoryTransactionSearchCondition(
@@ -328,7 +329,7 @@ class InventoryQueryServiceTest {
     void list_specifiedWarehouse() {
         when(inventoryQueryRepository.existsWarehouse(2L)).thenReturn(true);
         when(inventoryQueryRepository.findSkuSummaries(new InventorySearchCondition(null, 2L, null, null), SKU_PAGE))
-                .thenReturn(TestPages.resultOf(List.of()));
+                .thenReturn(TestPages.cursorResultOf(List.of()));
 
         inventoryQueryService.getInventories(InventorySearchCondition.unscoped(null, 2L, null), SKU_PAGE, manager);
 

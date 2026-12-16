@@ -32,7 +32,8 @@ import com.kb.wms.inventory.application.port.in.result.LowStockItem;
  */
 public interface InventoryQueryRepository {
 
-    PageResult<InventorySkuSummary> findSkuSummaries(InventorySearchCondition condition, PageCondition page);
+    /** 커서 페이징(ADR-032 개정, #417). 전체 건수를 세지 않는다. */
+    CursorResult<InventorySkuSummary> findSkuSummaries(InventorySearchCondition condition, CursorCondition cursor);
 
     /** 보유 0 행은 제외 */
     PageResult<InventorySectionSummary> findSectionSummaries(InventorySectionSearchCondition condition, PageCondition page);
