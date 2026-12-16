@@ -14,6 +14,7 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import lombok.AccessLevel;
@@ -24,7 +25,8 @@ import lombok.NoArgsConstructor;
 @Entity
 @Table(name = "lot",
         uniqueConstraints = @UniqueConstraint(name = "uk_lot_sku_supplier_number",
-                columnNames = {"sku_id", "supplier_id", "lot_number"}))
+                columnNames = {"sku_id", "supplier_id", "lot_number"}),
+        indexes = @Index(name = "idx_lot_expiry_sort", columnList = "expiry_sort_date, lot_id"))
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class LotJpaEntity extends BaseTimeEntity {
@@ -49,6 +51,13 @@ public class LotJpaEntity extends BaseTimeEntity {
     @Column(name = "expiry_date")
     private LocalDate expiryDate;
 
+    /**
+     * 유통기한의 정렬용 복사본(ADR-037). 없으면 9999-12-31로 둬 오름차순에서 맨 뒤에 온다. 로트 유통기한은 바뀌지 않으므로
+     * 행을 만들 때 한 번만 쓰고 갱신하지 않는다. 로트 목록의 유통기한 정렬이 이 값과 로트 ID 인덱스를 읽는다(#413).
+     */
+    @Column(name = "expiry_sort_date", nullable = false, updatable = false)
+    private LocalDate expirySortDate;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 20)
     private LotStatus status;
@@ -65,6 +74,7 @@ public class LotJpaEntity extends BaseTimeEntity {
         this.lotNumber = lotNumber;
         this.manufacturedDate = manufacturedDate;
         this.expiryDate = expiryDate;
+        this.expirySortDate = expiryDate == null ? InventoryLotJpaEntity.NO_EXPIRY : expiryDate;
         this.status = status;
         this.unitCost = unitCost;
     }

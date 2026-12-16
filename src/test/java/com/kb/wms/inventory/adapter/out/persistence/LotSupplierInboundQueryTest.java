@@ -16,6 +16,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.kb.wms.common.paging.CursorCondition;
 import com.kb.wms.common.paging.TestPages;
 import com.kb.wms.common.paging.SortDirection;
 import com.kb.wms.common.paging.PageResult;
@@ -59,7 +60,7 @@ import com.kb.wms.warehouse.domain.enums.WarehouseStatus;
 @TestPropertySource(properties = "spring.flyway.enabled=false")
 class LotSupplierInboundQueryTest {
 
-    private static final PageCondition LOT_PAGE = TestPages.firstPage(TestPages.order("l.lotId", SortDirection.ASC));
+    private static final CursorCondition LOT_PAGE = TestPages.firstCursor(TestPages.order("l.lotId", SortDirection.ASC));
 
     @Autowired private InventoryQueryRepository inventoryQueryRepository;
     @Autowired private InventoryQueryUseCase inventoryQueryUseCase;

@@ -86,8 +86,11 @@ class InventoryListSortIntegrationTest {
     @Test
     @DisplayName("로트 목록은 허용된 모든 정렬 필드로 조회된다")
     void lots_allSortFields() {
-        forEachSort(LotController.LIST_SORT, page -> lotUseCase.getLots(
-                LotSearchCondition.unscoped(null, null, null, null), page, HQ));
+        Map<String, Object> samples = Map.of("expiryDate", LocalDate.of(2027, 1, 1), "lotNumber", "LOT-001",
+                "status", new EnumName("ACTIVE"), "createdAt", LocalDateTime.of(2026, 1, 1, 0, 0),
+                "unitCost", java.math.BigDecimal.TEN);
+        forEachCursorSort(LotController.LIST_SORT, samples, cursor -> lotUseCase.getLots(
+                LotSearchCondition.unscoped(null, null, null, null), cursor, HQ));
     }
 
     private static void forEachSort(SortSpec spec, java.util.function.Consumer<PageCondition> query) {

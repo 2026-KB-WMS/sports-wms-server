@@ -1,5 +1,6 @@
 package com.kb.wms.inventory.adapter.out.persistence;
 
+import com.kb.wms.inventory.adapter.in.web.LotController;
 import com.kb.wms.inventory.application.port.in.result.InventoryTransactionView;
 import com.kb.wms.inventory.application.port.in.result.LotSummary;
 import com.kb.wms.common.paging.TestPages;
@@ -80,7 +81,7 @@ import jakarta.persistence.EntityManager;
 @TestPropertySource(properties = "spring.flyway.enabled=false")
 class InventoryPersistenceAdapterTest {
 
-    private static final PageCondition LOT_PAGE = TestPages.firstPage(TestPages.order("l.lotId", SortDirection.ASC));
+    private static final CursorCondition LOT_PAGE = TestPages.firstCursor(TestPages.order("l.lotId", SortDirection.ASC));
 
     private static final PageCondition SECTION_PAGE = TestPages.firstPage(TestPages.order("ws.sectionCode", SortDirection.ASC), TestPages.order("ws.sectionId", SortDirection.ASC), TestPages.order("s.skuId", SortDirection.ASC));
 
@@ -310,47 +311,59 @@ class InventoryPersistenceAdapterTest {
         assertThat(sku.items()).extracting(InventoryLotView::inventoryLotId).containsExactly(invR2LotB);
     }
 
+    private static CursorCondition lotCursor(int size, String sort, String cursor) {
+        return CursorCondition.of(size, sort, cursor, LotController.LIST_SORT);
+    }
+
     @Test
-    @DisplayName("로트 목록은 페이지로 자르고 전체 건수를 세며, 유통기한 없는 로트는 뒤로 간다")
+    @DisplayName("로트 목록은 크기만큼 자르고 다음 커서로 이어 읽으며, 유통기한 없는 로트는 뒤로 간다")
     void lots_pagingAndExpirySort() {
-        PageCondition byExpiry = TestPages.firstPage(
-                TestPages.order("coalesce(l.expiryDate, {d '9999-12-31'})", SortDirection.ASC),
-                TestPages.order("l.lotId", SortDirection.ASC));
         LotSearchCondition all = LotSearchCondition.unscoped(null, null, null, null);
 
-        var first = inventoryQueryRepository.findLots(all, new PageCondition(1, 2, byExpiry.orders()));
-        var second = inventoryQueryRepository.findLots(all, new PageCondition(2, 2, byExpiry.orders()));
+        var first = inventoryQueryRepository.findLots(all, lotCursor(2, null, null));
+        var second = inventoryQueryRepository.findLots(all, lotCursor(2, null, first.nextCursor()));
 
         assertThat(first.items()).extracting(LotSummary::lotNumber).containsExactly("LOT-A", "LOT-B");
         assertThat(second.items()).extracting(LotSummary::lotNumber).containsExactly("LOT-Q");
-        assertThat(first.totalElements()).isEqualTo(3);
-        assertThat(first.totalPages()).isEqualTo(2);
+        assertThat(second.hasNext()).isFalse();
+        assertThat(second.hasPrev()).isTrue();
+
+        // 모든 정렬 필드에서 다음 커서로 끝까지, 이전 커서로 처음까지 같은 순서
+        TestPages.assertCursorWalk(LotController.LIST_SORT, 3,
+                c -> inventoryQueryRepository.findLots(all, c), LotSummary::lotId);
     }
 
     @Test
     @DisplayName("담당 창고가 하나면 유통기한 정렬을 창고×로트 소속으로 읽고, 한 창고의 여러 구역 재고는 소속 한 행이다")
     void lots_singleWarehouseExpirySort() {
-        PageCondition byExpiry = TestPages.firstPage(
-                TestPages.order("coalesce(l.expiryDate, {d '9999-12-31'})", SortDirection.ASC),
-                TestPages.order("l.lotId", SortDirection.ASC));
+        CursorCondition byExpiry = lotCursor(20, null, null);
         List<Long> scope = List.of(warehouse1);
 
         // 창고1: LOT-A(R1·D1 두 구역, 2027-01-01)와 유통기한 없는 LOT-Q
         var all = inventoryQueryRepository.findLots(new LotSearchCondition(null, null, null, null, scope), byExpiry);
         assertThat(all.items()).extracting(LotSummary::lotNumber).containsExactly("LOT-A", "LOT-Q");
-        assertThat(all.totalElements()).isEqualTo(2);
+
+        // 창고×로트 소속 경로도 커서로 이어 읽는다
+        var page1 = inventoryQueryRepository.findLots(new LotSearchCondition(null, null, null, null, scope),
+                lotCursor(1, null, null));
+        var page2 = inventoryQueryRepository.findLots(new LotSearchCondition(null, null, null, null, scope),
+                lotCursor(1, null, page1.nextCursor()));
+        assertThat(page1.items()).extracting(LotSummary::lotNumber).containsExactly("LOT-A");
+        assertThat(page2.items()).extracting(LotSummary::lotNumber).containsExactly("LOT-Q");
+        assertThat(page2.hasNext()).isFalse();
+        var back = inventoryQueryRepository.findLots(new LotSearchCondition(null, null, null, null, scope),
+                lotCursor(1, null, page2.prevCursor()));
+        assertThat(back.items()).extracting(LotSummary::lotNumber).containsExactly("LOT-A");
 
         var keyword = inventoryQueryRepository.findLots(new LotSearchCondition(null, null, null, "lot-q", scope), byExpiry);
         assertThat(keyword.items()).extracting(LotSummary::lotNumber).containsExactly("LOT-Q");
-        assertThat(keyword.totalElements()).isEqualTo(1);
 
         var expiring = inventoryQueryRepository.findLots(
                 new LotSearchCondition(null, null, LocalDate.of(2027, 6, 30), null, scope), byExpiry);
         assertThat(expiring.items()).extracting(LotSummary::lotNumber).containsExactly("LOT-A");
-        assertThat(expiring.totalElements()).isEqualTo(1);
 
         assertThat(inventoryQueryRepository.findLots(
-                new LotSearchCondition(skuB, null, null, null, scope), byExpiry).totalElements()).isZero();
+                new LotSearchCondition(skuB, null, null, null, scope), byExpiry).items()).isEmpty();
     }
 
     @Test

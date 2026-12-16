@@ -54,8 +54,8 @@ const TARGETS = {
   skus: { path: '/products/skus', paged: true, variants: [
     ['all', {}], ['deep', {}], ['active', { isActive: true }], ['keyword', { keyword: 'PERF-S00001' }]] },
   // 문서 목록에는 없지만 S1 중 느린 것이 관찰돼 함께 잰다
-  lots: { path: '/lots', paged: true, variants: [
-    ['all', {}], ['deep', {}], ['sku', { skuId: 'sku' }]] },
+  lots: { path: '/lots', cursor: true, variants: [
+    ['all', {}], ['next', {}], ['sku', { skuId: 'sku' }]] },
 };
 
 const cfg = TARGETS[TARGET];
