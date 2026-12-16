@@ -1,5 +1,6 @@
 -- 성능 테스트용 SQL 대량 적재 2단계: 업무 문서(발주·배정·출고·입고·창고 발주) (docs/scenario/performance.md §3, §9 1번 결정).
 -- 개발 DB가 아닌 측정 전용 DB(wms_perf)에서만 실행한다. bulk_load_medium.sql(SKU·로트·재고·재고 이력) 뒤에 실행한다.
+-- 이 파일 다음에 rebuild_derived.sql로 파생 데이터(합계·로트 소속·재고 부족)를 다시 만든다.
 --
 --   docker exec -i wms-db mysql -uroot -proot wms_perf < scripts/perf/bulk_load_medium_orders.sql
 --
