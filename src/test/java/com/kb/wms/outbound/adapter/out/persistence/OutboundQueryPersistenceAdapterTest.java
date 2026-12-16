@@ -2,7 +2,9 @@ package com.kb.wms.outbound.adapter.out.persistence;
 
 import com.kb.wms.common.paging.TestPages;
 import com.kb.wms.common.paging.SortDirection;
+import com.kb.wms.common.paging.CursorResult;
 import com.kb.wms.common.paging.PageResult;
+import com.kb.wms.common.paging.CursorCondition;
 import com.kb.wms.common.paging.PageCondition;
 import com.kb.wms.auth.application.port.out.UserRepository;
 import com.kb.wms.auth.domain.entity.User;
@@ -31,6 +33,7 @@ import com.kb.wms.inventory.adapter.out.persistence.repository.InventoryLotJpaRe
 import com.kb.wms.inventory.adapter.out.persistence.repository.LotJpaRepository;
 import com.kb.wms.inventory.domain.enums.LotStatus;
 import com.kb.wms.inventory.domain.enums.QualityStatus;
+import com.kb.wms.outbound.adapter.in.web.OutboundController;
 import com.kb.wms.outbound.application.port.in.query.OutboundSearchCondition;
 import com.kb.wms.outbound.application.port.in.query.StockAllocationSearchCondition;
 import com.kb.wms.outbound.application.port.in.result.FefoStockCandidate;
@@ -76,8 +79,7 @@ import com.kb.wms.warehouse.domain.enums.WarehouseStatus;
 @TestPropertySource(properties = "spring.flyway.enabled=false")
 class OutboundQueryPersistenceAdapterTest {
 
-    private static final PageCondition OB_PAGE = TestPages.firstPage(
-            TestPages.order("ob.createdAt", SortDirection.DESC), TestPages.order("ob.outboundId", SortDirection.DESC));
+    private static final CursorCondition OB_PAGE = CursorCondition.of(100, null, null, OutboundController.LIST_SORT);
 
     private static final PageCondition AL_PAGE = TestPages.firstPage(
             TestPages.order("a.allocatedAt", SortDirection.DESC), TestPages.order("a.allocationId", SortDirection.DESC));
@@ -320,7 +322,7 @@ class OutboundQueryPersistenceAdapterTest {
     }
 
     @Test
-    @DisplayName("출고 목록은 항목 수(집계)로 정렬하고, 페이지 크기만큼 자르며 전체 건수는 출고 건수다")
+    @DisplayName("출고 목록은 항목 수로 정렬하고, 크기만큼 자르며 다음 커서로 이어 읽는다(항목이 여러 줄이어도 출고 1건)")
     void searchOutbounds_pagingAndLineCountSort() {
         StockAllocation a1 = allocation(lineA, lotEarly, 5, NOW);
         StockAllocation a2 = allocation(lineA, lotLate, 3, NOW);
@@ -329,21 +331,22 @@ class OutboundQueryPersistenceAdapterTest {
         Outbound second = outbound("OB-20261005-0002", otherOrder, a3.getAllocationId());
         OutboundSearchCondition all = OutboundSearchCondition.unscoped(null, null, null, null, null, null, null);
 
-        PageCondition byLines = TestPages.firstPage(
-                TestPages.order("count(l)", SortDirection.DESC), TestPages.order("ob.outboundId", SortDirection.DESC));
-        PageResult<OutboundSummary> page1 = queryRepository.searchOutbounds(all, new PageCondition(1, 1, byLines.orders()));
-        PageResult<OutboundSummary> page2 = queryRepository.searchOutbounds(all, new PageCondition(2, 1, byLines.orders()));
+        CursorResult<OutboundSummary> page1 = queryRepository.searchOutbounds(all,
+                CursorCondition.of(1, "lineCount,desc", null, OutboundController.LIST_SORT));
+        CursorResult<OutboundSummary> page2 = queryRepository.searchOutbounds(all,
+                CursorCondition.of(1, "lineCount,desc", page1.nextCursor(), OutboundController.LIST_SORT));
 
-        // 항목 2줄인 출고가 먼저, 1줄인 출고가 다음
+        // 항목 2줄인 출고가 먼저, 1줄인 출고가 다음. 항목 행은 3개지만 출고는 2건
         assertThat(page1.items()).extracting(OutboundSummary::outboundId).containsExactly(first.getOutboundId());
         assertThat(page2.items()).extracting(OutboundSummary::outboundId).containsExactly(second.getOutboundId());
-        // 항목 행은 3개지만 출고는 2건
-        assertThat(page1.totalElements()).isEqualTo(2);
-        assertThat(page1.totalPages()).isEqualTo(2);
+        assertThat(page2.hasNext()).isFalse();
 
-        PageCondition byWarehouse = TestPages.firstPage(
-                TestPages.order("w.name", SortDirection.ASC), TestPages.order("ob.outboundId", SortDirection.ASC));
-        assertThat(queryRepository.searchOutbounds(all, byWarehouse).items()).hasSize(2);
+        assertThat(queryRepository.searchOutbounds(all,
+                CursorCondition.of(20, "warehouseName,asc", null, OutboundController.LIST_SORT)).items()).hasSize(2);
+
+        // 모든 정렬 필드에서 다음 커서로 끝까지, 이전 커서로 처음까지 같은 순서
+        TestPages.assertCursorWalk(OutboundController.LIST_SORT, 2,
+                c -> queryRepository.searchOutbounds(all, c), OutboundSummary::outboundId);
     }
 
     @Test

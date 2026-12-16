@@ -13,6 +13,8 @@ import com.kb.wms.common.documentno.DocumentNoIssuer;
 import com.kb.wms.common.documentno.DocumentNoType;
 import com.kb.wms.common.exception.BusinessException;
 import com.kb.wms.common.exception.ErrorCode;
+import com.kb.wms.common.paging.CursorCondition;
+import com.kb.wms.common.paging.CursorResult;
 import com.kb.wms.common.paging.PageCondition;
 import com.kb.wms.common.paging.PageResult;
 import com.kb.wms.common.paging.PeriodRequirement;
@@ -201,8 +203,8 @@ public class OutboundService implements OutboundUseCase {
     }
 
     @Override
-    public PageResult<OutboundSummary> searchOutbounds(OutboundSearchCondition condition, PageCondition page,
-                                                       AuthenticatedUser actor) {
+    public CursorResult<OutboundSummary> searchOutbounds(OutboundSearchCondition condition, CursorCondition cursor,
+                                                         AuthenticatedUser actor) {
         List<Long> scope = actor.warehouseScope(condition.warehouseId());
         if (condition.createdFrom() != null && condition.createdTo() != null
                 && condition.createdFrom().isAfter(condition.createdTo())) {
@@ -213,7 +215,7 @@ public class OutboundService implements OutboundUseCase {
                 "createdFrom", "createdTo");
         return outboundQueryRepository.searchOutbounds(new OutboundSearchCondition(
                 condition.status(), condition.warehouseId(), condition.storeId(), condition.storeOrderId(),
-                condition.keyword(), condition.createdFrom(), condition.createdTo(), scope), page);
+                condition.keyword(), condition.createdFrom(), condition.createdTo(), scope), cursor);
     }
 
     @Override
