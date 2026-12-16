@@ -17,6 +17,7 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.kb.wms.inventory.adapter.out.persistence.InventorySkuSummaryRecorder;
+import com.kb.wms.common.paging.CursorCondition;
 import com.kb.wms.common.paging.TestPages;
 import com.kb.wms.common.paging.SortDirection;
 import com.kb.wms.common.paging.PageResult;
@@ -71,7 +72,7 @@ class InventoryServiceIntegrationTest {
     private static final java.time.LocalDateTime P_FROM = java.time.LocalDateTime.now().minusDays(1);
     private static final java.time.LocalDateTime P_TO = java.time.LocalDateTime.now().plusDays(1);
 
-    private static final PageCondition LOT_PAGE = TestPages.firstPage(TestPages.order("l.lotId", SortDirection.ASC));
+    private static final CursorCondition LOT_PAGE = TestPages.firstCursor(TestPages.order("l.lotId", SortDirection.ASC));
 
     private static final PageCondition LOW_PAGE = TestPages.firstPage(TestPages.order("(s.safetyStockQuantity - coalesce(a.available, 0L))", SortDirection.DESC), TestPages.order("s.skuCode", SortDirection.ASC), TestPages.order("s.skuId", SortDirection.ASC));
 

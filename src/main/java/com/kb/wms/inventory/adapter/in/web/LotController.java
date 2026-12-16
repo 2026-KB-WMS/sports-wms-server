@@ -14,12 +14,12 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import com.kb.wms.common.paging.PageCondition;
+import com.kb.wms.common.paging.CursorCondition;
 import com.kb.wms.common.paging.SortDirection;
 import com.kb.wms.common.paging.SortSpec;
+import com.kb.wms.common.response.CursorResponse;
 import com.kb.wms.common.response.ApiResponse;
 import com.kb.wms.common.response.ItemsResponse;
-import com.kb.wms.common.response.PageResponse;
 import com.kb.wms.common.security.AuthenticatedUser;
 import com.kb.wms.inventory.adapter.in.web.dto.request.LotStatusChangeRequest;
 import com.kb.wms.inventory.adapter.in.web.dto.response.LotDetailResponse;
@@ -50,8 +50,9 @@ public class LotController {
     private final WarehouseUseCase warehouseUseCase;
 
     /** 목록 정렬 규칙. 기본은 유통기한 임박순(없으면 뒤로). */
-    static final SortSpec LIST_SORT = SortSpec.builder()
-            .field("expiryDate", "coalesce(l.expiryDate, {d '9999-12-31'})")
+    /** 저장소 테스트가 정렬 필드마다 커서를 확인하려고 공개한다. */
+    public static final SortSpec LIST_SORT = SortSpec.builder()
+            .field("expiryDate", "l.expirySortDate")
             .field("lotNumber", "l.lotNumber")
             .field("status", "l.status")
             .field("createdAt", "l.createdAt")
@@ -61,19 +62,19 @@ public class LotController {
             .build();
 
     @GetMapping("/api/v1/lots")
-    public ApiResponse<PageResponse<LotSummaryResponse>> getLots(
+    public ApiResponse<CursorResponse<LotSummaryResponse>> getLots(
             @AuthenticationPrincipal AuthenticatedUser principal,
             @RequestParam(required = false) Long skuId,
             @RequestParam(required = false) Long supplierId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate expiringBefore,
             @RequestParam(required = false) String keyword,
-            @RequestParam(required = false) Integer page,
             @RequestParam(required = false) Integer size,
-            @RequestParam(required = false) String sort) {
-        PageCondition pageCondition = PageCondition.of(page, size, sort, LIST_SORT);
-        return ApiResponse.ok(PageResponse.of(
+            @RequestParam(required = false) String sort,
+            @RequestParam(required = false) String cursor) {
+        CursorCondition cursorCondition = CursorCondition.of(size, sort, cursor, LIST_SORT);
+        return ApiResponse.ok(CursorResponse.of(
                 lotUseCase.getLots(LotSearchCondition.unscoped(skuId, supplierId, expiringBefore, keyword),
-                        pageCondition, principal),
+                        cursorCondition, principal),
                 LotSummaryResponse::from));
     }
 

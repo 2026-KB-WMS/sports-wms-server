@@ -28,6 +28,8 @@ import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import com.kb.wms.common.paging.CursorResult;
+import com.kb.wms.common.paging.CursorCondition;
 import com.kb.wms.common.paging.SortOrder;
 import com.kb.wms.common.paging.SortDirection;
 import com.kb.wms.common.paging.PageResult;
@@ -72,7 +74,7 @@ class LotControllerTest {
         LotSummary summary = new LotSummary(1L, "LOT-001", 2L, "SKU-001", "상품A", 3L, "한빛식품",
                 LocalDate.of(2026, 1, 1), LocalDate.of(2027, 1, 1), LotStatus.AVAILABLE,
                 BigDecimal.TEN, null, null);
-        when(lotUseCase.getLots(eq(LotSearchCondition.unscoped(2L, null, null, null)), any(), any())).thenReturn(TestPages.resultOf(List.of(summary)));
+        when(lotUseCase.getLots(eq(LotSearchCondition.unscoped(2L, null, null, null)), any(), any())).thenReturn(TestPages.cursorResultOf(List.of(summary)));
 
         mockMvc.perform(get("/api/v1/lots").param("skuId", "2"))
                 .andExpect(status().isOk())
@@ -207,43 +209,42 @@ class LotControllerTest {
     }
 
     @Test
-    @DisplayName("로트 목록은 page·size·sort를 페이지 조건으로 넘기고 pageInfo를 담아 반환한다")
+    @DisplayName("로트 목록은 size·sort·cursor를 커서 조건으로 넘기고 cursorInfo를 담아 반환한다")
     void lots_paging() throws Exception {
+        CursorCondition base = CursorCondition.of(5, "lotNumber,asc", null, LotController.LIST_SORT);
+        String cursor = CursorResult.of(List.of("x"), List.of(List.<Object>of("LOT-009", 9L)), true, base).nextCursor();
         when(lotUseCase.getLots(any(LotSearchCondition.class), any(), any()))
-                .thenReturn(new PageResult<>(List.of(), 2, 5, 11, "lotNumber,asc"));
+                .thenReturn(new CursorResult<>(List.of(), 5, "lotNumber,asc", "next-c", "prev-c"));
 
-        mockMvc.perform(get("/api/v1/lots").param("page", "2").param("size", "5").param("sort", "lotNumber,asc"))
+        mockMvc.perform(get("/api/v1/lots").param("size", "5").param("sort", "lotNumber,asc").param("cursor", cursor))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.items").isEmpty())
-                .andExpect(jsonPath("$.data.pageInfo.page").value(2))
-                .andExpect(jsonPath("$.data.pageInfo.size").value(5))
-                .andExpect(jsonPath("$.data.pageInfo.totalElements").value(11))
-                .andExpect(jsonPath("$.data.pageInfo.totalPages").value(3))
-                .andExpect(jsonPath("$.data.pageInfo.sort").value("lotNumber,asc"));
+                .andExpect(jsonPath("$.data.pageInfo").doesNotExist())
+                .andExpect(jsonPath("$.data.cursorInfo.size").value(5))
+                .andExpect(jsonPath("$.data.cursorInfo.sort").value("lotNumber,asc"))
+                .andExpect(jsonPath("$.data.cursorInfo.nextCursor").value("next-c"))
+                .andExpect(jsonPath("$.data.cursorInfo.prevCursor").value("prev-c"));
 
-        ArgumentCaptor<PageCondition> captor = ArgumentCaptor.forClass(PageCondition.class);
+        ArgumentCaptor<CursorCondition> captor = ArgumentCaptor.forClass(CursorCondition.class);
         verify(lotUseCase).getLots(any(LotSearchCondition.class), captor.capture(), any());
-        PageCondition page = captor.getValue();
-        assertThat(page.page()).isEqualTo(2);
-        assertThat(page.size()).isEqualTo(5);
-        assertThat(page.orders()).extracting(SortOrder::property).containsExactly("l.lotNumber", "l.lotId");
-        assertThat(page.orders()).extracting(SortOrder::direction).containsOnly(SortDirection.ASC);
+        assertThat(captor.getValue().size()).isEqualTo(5);
+        assertThat(captor.getValue().orders()).extracting(SortOrder::property).containsExactly("l.lotNumber", "l.lotId");
+        assertThat(captor.getValue().after()).containsExactly("LOT-009", 9L);
     }
 
     @Test
-    @DisplayName("로트 목록은 page·size·sort를 생략하면 1페이지, 20건, 기본 정렬(expiryDate,asc)이다")
+    @DisplayName("로트 목록은 size·sort·cursor를 생략하면 첫 페이지, 20건, 기본 정렬(expiryDate,asc)이다")
     void lots_defaultPaging() throws Exception {
         when(lotUseCase.getLots(any(LotSearchCondition.class), any(), any()))
-                .thenReturn(new PageResult<>(List.of(), 1, 20, 0, "expiryDate,asc"));
+                .thenReturn(new CursorResult<>(List.of(), 20, "expiryDate,asc", null, null));
 
         mockMvc.perform(get("/api/v1/lots"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.pageInfo.totalPages").value(0))
-                .andExpect(jsonPath("$.data.pageInfo.sort").value("expiryDate,asc"));
+                .andExpect(jsonPath("$.data.cursorInfo.hasNext").value(false))
+                .andExpect(jsonPath("$.data.cursorInfo.sort").value("expiryDate,asc"));
 
-        ArgumentCaptor<PageCondition> captor = ArgumentCaptor.forClass(PageCondition.class);
+        ArgumentCaptor<CursorCondition> captor = ArgumentCaptor.forClass(CursorCondition.class);
         verify(lotUseCase).getLots(any(LotSearchCondition.class), captor.capture(), any());
-        assertThat(captor.getValue().page()).isEqualTo(1);
+        assertThat(captor.getValue().first()).isTrue();
         assertThat(captor.getValue().size()).isEqualTo(20);
         assertThat(captor.getValue().sortLabel()).isEqualTo("expiryDate,asc");
     }
@@ -258,7 +259,7 @@ class LotControllerTest {
                 .andExpect(status().isBadRequest());
         mockMvc.perform(get("/api/v1/lots").param("size", "101"))
                 .andExpect(status().isBadRequest());
-        mockMvc.perform(get("/api/v1/lots").param("page", "0"))
+        mockMvc.perform(get("/api/v1/lots").param("cursor", "not-a-cursor"))
                 .andExpect(status().isBadRequest());
 
         verifyNoInteractions(lotUseCase);

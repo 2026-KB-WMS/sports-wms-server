@@ -53,7 +53,7 @@ public interface InventoryQueryRepository {
     /** 페이지 없이 전체. 생성 일시 내림차순, transaction_id 내림차순 */
     List<InventoryTransactionView> findTransactions(InventoryTransactionSearchCondition condition);
 
-    PageResult<LotSummary> findLots(LotSearchCondition condition, PageCondition page);
+    CursorResult<LotSummary> findLots(LotSearchCondition condition, CursorCondition cursor);
 
     Optional<LotSummary> findLot(Long lotId);
 

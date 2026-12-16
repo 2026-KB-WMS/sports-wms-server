@@ -1,7 +1,7 @@
 # Inventory API 명세
 
 > 기준은 레포. 2026-10-02 Notion(최종 수정 2026-09-24)에서 이전. 공통 규칙은 [conventions.md](conventions.md) 참고.
-> Base path: `/api/v1/inventory`, `/api/v1/lots`. 목록 API 중 `GET /inventory`, `/inventory/by-section`, `/inventory/low-stock`, `/inventory/transactions`, `/lots`는 `page`·`size`·`sort`와 `data.pageInfo`를 지원하고, `/inventory/by-lot`은 커서 페이징(`size`·`sort`·`cursor`와 `data.cursorInfo`, #407)이다. `/inventory/{inventoryId}/transactions`는 페이징 없음(`data.items`/`items[]`만). 404는 도메인별 코드 사용.
+> Base path: `/api/v1/inventory`, `/api/v1/lots`. 목록 API 중 `GET /inventory`, `/inventory/by-section`, `/inventory/low-stock`, `/inventory/transactions`는 `page`·`size`·`sort`와 `data.pageInfo`를 지원하고, `/inventory/by-lot`(#407)과 `/lots`(#413)는 커서 페이징(`size`·`sort`·`cursor`와 `data.cursorInfo`)이다. `/inventory/{inventoryId}/transactions`는 페이징 없음(`data.items`/`items[]`만). 404는 도메인별 코드 사용.
 
 ## 구현 대비 메모
 
@@ -108,11 +108,11 @@
 
 ## GET /lots — 로트 마스터 목록 (P2)
 
-- Query: `skuId`, `supplierId`, `expiringBefore`(YYYY-MM-DD, 당일 포함), `keyword`(로트 번호), `page`, `size`, `sort`. 응답은 `data.items`와 `data.pageInfo`([ADR-032](../adr/032-pagination-and-sorting.md), 공통 규칙은 [conventions.md](conventions.md)).
-- 정렬: 기본은 `expiryDate` 오름차순(유통기한 없는 로트는 뒤, 같으면 `lotId` 오름차순). `sort` 가능 필드: `expiryDate`, `lotNumber`, `status`, `createdAt`, `unitCost`. `expiryDate`는 유통기한 없는 로트를 먼 미래로 보고 정렬한다. SKU 코드·공급처명 정렬은 제공하지 않는다(창고 관리자 범위에서 1초가 넘어서, #398). SKU·공급처는 `skuId`·`supplierId` 필터로 좁힌다.
+- Query: `skuId`, `supplierId`, `expiringBefore`(YYYY-MM-DD, 당일 포함), `keyword`(로트 번호), `size`, `sort`, `cursor`. **커서 페이징**이다(2026-12-16, #413): 응답은 `data.items`와 `data.cursorInfo`이고 전체 건수와 페이지 번호는 없다. 다음·이전 페이지는 `cursorInfo.nextCursor`·`prevCursor`를 `cursor`로 보낸다([ADR-032](../adr/032-pagination-and-sorting.md), 공통 규칙은 [conventions.md](conventions.md)).
+- 정렬: 기본은 `expiryDate` 오름차순(유통기한 없는 로트는 뒤, 같으면 `lotId` 오름차순). `sort` 가능 필드: `expiryDate`, `lotNumber`, `status`, `createdAt`, `unitCost`. `expiryDate`는 유통기한 없는 로트를 먼 미래로 보고 정렬한다. SKU 코드·공급처명 정렬은 제공하지 않는다(창고 관리자 범위에서 1초가 넘어서, #398). SKU·공급처는 `skuId`·`supplierId` 필터로 좁힌다. 유통기한 정렬은 로트의 정렬용 유통기한 인덱스를 읽는다([ADR-037](../adr/037-inventory-lot-expiry-sort-date.md) 개정, #413). 로트 번호·상태·단가·등록일 정렬은 전체 정렬이라 0.1\~0.6초다.
 - 응답 항목: `lotId, lotNumber, skuId, skuCode, skuName, supplierId, supplierName, manufacturedDate, expiryDate, status, unitCost` (수량 미포함)
 - 범위: HQ_ADMIN 전체. WAREHOUSE_MANAGER는 담당 창고에 재고(InventoryLot) 또는 입고 완료 이력이 있는 로트만.
-- 에러: 400(`page`·`size` 범위, 허용되지 않은 `sort` 포함), 403(점주), 404(필터 대상 없음). 생성·수정 API 없음.
+- 에러: 400(`size` 범위, 허용되지 않은 `sort` 포함, 읽을 수 없거나 다른 `sort`로 만든 `cursor`), 403(점주), 404(필터 대상 없음). 생성·수정 API 없음.
 
 ## GET /lots/{lotId} — 로트 상세 (P2)
 

@@ -26,6 +26,7 @@ import com.kb.wms.common.paging.PageResult;
 import com.kb.wms.common.paging.SortDirection;
 import com.kb.wms.common.paging.SortOrder;
 import com.kb.wms.common.persistence.Keyset;
+import com.kb.wms.common.persistence.KeysetPager;
 import com.kb.wms.common.persistence.PageAdapter;
 import com.kb.wms.inventory.adapter.out.persistence.repository.InventoryLotJpaRepository;
 import com.kb.wms.inventory.adapter.out.persistence.repository.InventorySkuSummaryJpaRepository;
@@ -198,19 +199,7 @@ public class InventoryQueryPersistenceAdapter implements InventoryQueryRepositor
     private static final Pattern LOT_VIEW_SECTION_ALIAS = Pattern.compile("(?<![\\w.])ws\\.");
 
     /** 로트 목록의 유통기한 정렬식. LotController의 정렬 규칙과 같아야 창고×로트 소속 경로를 탄다. */
-    private static final String LOT_EXPIRY_SORT = "coalesce(l.expiryDate, {d '9999-12-31'})";
-
-    private static boolean sortsByLotExpiry(Pageable pageable) {
-        return pageable.getSort().stream().allMatch(o -> o.getProperty().equals(LOT_EXPIRY_SORT)
-                || o.getProperty().equals("l.lotId"));
-    }
-
-    /** 유통기한 정렬을 창고×로트 소속의 정렬용 유통기한과 로트 ID로 바꾼다. 둘 다 lot의 값과 같다. */
-    private static Pageable onWarehouseLot(Pageable pageable) {
-        return PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), Sort.by(pageable.getSort().stream()
-                .map(o -> o.withProperty(o.getProperty().equals(LOT_EXPIRY_SORT) ? "lw.lotExpirySortDate" : "lw.lotId"))
-                .toList()));
-    }
+    private static final String LOT_EXPIRY_SORT = "l.expirySortDate";
 
     @Override
     public List<InventoryLotView> findLotViews(InventoryLotSearchCondition condition) {
@@ -298,35 +287,66 @@ public class InventoryQueryPersistenceAdapter implements InventoryQueryRepositor
                 condition.createdFrom(), condition.createdTo(), pageable);
     }
 
+    /**
+     * 로트 목록 커서 페이징(#413). 창고 하나 범위(창고 관리자)의 유통기한 정렬은 창고×로트 소속의 (창고, 정렬용 유통기한,
+     * 로트) 인덱스를 앞에서부터 읽고 멈춘다(ADR-038). 정렬용 유통기한·로트 ID는 로트의 값과 같아 커서를 그대로 쓴다.
+     * 그 밖은 로트만 읽어 ID를 고른다. SKU 코드·공급처명 정렬은 제공하지 않는다(#398). 전체 건수는 세지 않는다.
+     */
     @Override
-    public PageResult<LotSummary> findLots(LotSearchCondition condition, PageCondition page) {
-        Pageable pageable = PageAdapter.toPageable(page);
-        Page<Long> idPage = lotIds(condition, pageable);
-        if (idPage.isEmpty()) {
-            return PageAdapter.toPageResult(new PageImpl<>(List.of(), pageable, idPage.getTotalElements()), page);
+    public CursorResult<LotSummary> findLots(LotSearchCondition condition, CursorCondition cursor) {
+        String keyword = keyword(condition.keyword());
+        List<Long> scopeIds = scopeIds(condition.warehouseIds());
+        Map<String, Object> params = new HashMap<>();
+        boolean byExpiry = cursor.orders().stream()
+                .allMatch(o -> o.property().equals(LOT_EXPIRY_SORT) || o.property().equals("l.lotId"));
+        if (scoped(condition.warehouseIds()) && scopeIds.size() == 1 && byExpiry) {
+            StringBuilder jpql = new StringBuilder("from LotWarehouseJpaEntity lw where lw.warehouseId = :warehouseId");
+            params.put("warehouseId", scopeIds.get(0));
+            if (condition.expiringBefore() != null) {
+                jpql.append(" and lw.lotExpirySortDate <= :expiringBefore");
+                params.put("expiringBefore", condition.expiringBefore());
+            }
+            if (condition.skuId() != null || condition.supplierId() != null || keyword != null) {
+                jpql.append(" and lw.lotId in (select l.lotId from LotJpaEntity l where 1 = 1")
+                        .append(lotColumnFilter(condition, keyword, params)).append(")");
+            }
+            CursorCondition onWarehouseLot = new CursorCondition(cursor.size(), cursor.orders().stream()
+                    .map(o -> new SortOrder(o.field(),
+                            o.property().equals(LOT_EXPIRY_SORT) ? "lw.lotExpirySortDate" : "lw.lotId", o.direction()))
+                    .toList(), cursor.after(), cursor.backward());
+            return KeysetPager.page(entityManager, "lw.lotId", jpql.toString(), params, onWarehouseLot,
+                    lotJpaRepository::findSummariesByIds, LotSummary::lotId);
         }
-        Map<Long, LotSummary> byId = lotJpaRepository.findSummariesByIds(idPage.getContent()).stream()
-                .collect(Collectors.toMap(LotSummary::lotId, Function.identity()));
-        List<LotSummary> ordered = idPage.getContent().stream().map(byId::get).toList();
-        return PageAdapter.toPageResult(new PageImpl<>(ordered, pageable, idPage.getTotalElements()), page);
+        StringBuilder jpql = new StringBuilder("from LotJpaEntity l where 1 = 1")
+                .append(lotColumnFilter(condition, keyword, params));
+        if (condition.expiringBefore() != null) {
+            jpql.append(" and l.expiryDate <= :expiringBefore");
+            params.put("expiringBefore", condition.expiringBefore());
+        }
+        if (scoped(condition.warehouseIds())) {
+            jpql.append(" and l.lotId in (select lw.lotId from LotWarehouseJpaEntity lw where lw.warehouseId in :warehouseIds)");
+            params.put("warehouseIds", scopeIds);
+        }
+        return KeysetPager.page(entityManager, "l.lotId", jpql.toString(), params, cursor,
+                lotJpaRepository::findSummariesByIds, LotSummary::lotId);
     }
 
-    /**
-     * 로트 목록 1단계: 정렬은 로트 컬럼뿐이라 로트만 읽어 ID를 뽑는다. SKU 코드·공급처명 정렬은 소속 로트 전부를
-     * 조인한 뒤 정렬해야 해서(창고 관리자 1~1.4초) 제공하지 않는다(#398).
-     */
-    private Page<Long> lotIds(LotSearchCondition condition, Pageable pageable) {
-        Long skuId = condition.skuId();
-        Long supplierId = condition.supplierId();
-        String keyword = keyword(condition.keyword());
-        boolean scoped = scoped(condition.warehouseIds());
-        List<Long> scopeIds = scopeIds(condition.warehouseIds());
-        if (scoped && scopeIds.size() == 1 && sortsByLotExpiry(pageable)) {
-            return lotJpaRepository.findWarehouseLotIds(scopeIds.get(0), skuId, supplierId,
-                    condition.expiringBefore(), keyword, onWarehouseLot(pageable));
+    /** 로트 컬럼 조건(SKU·공급처·로트 번호 키워드). */
+    private static String lotColumnFilter(LotSearchCondition condition, String keyword, Map<String, Object> params) {
+        StringBuilder where = new StringBuilder();
+        if (condition.skuId() != null) {
+            where.append(" and l.skuId = :skuId");
+            params.put("skuId", condition.skuId());
         }
-        return lotJpaRepository.findSummaryIds(null, skuId, supplierId, condition.expiringBefore(),
-                keyword, scoped, scopeIds, pageable);
+        if (condition.supplierId() != null) {
+            where.append(" and l.supplierId = :supplierId");
+            params.put("supplierId", condition.supplierId());
+        }
+        if (keyword != null) {
+            where.append(" and lower(l.lotNumber) like lower(concat('%', :keyword, '%'))");
+            params.put("keyword", keyword);
+        }
+        return where.toString();
     }
 
     @Override
