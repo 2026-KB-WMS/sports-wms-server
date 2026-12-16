@@ -19,7 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.kb.wms.common.paging.TestPages;
 import com.kb.wms.common.paging.SortDirection;
 import com.kb.wms.common.paging.PageResult;
-import com.kb.wms.common.paging.PageCondition;
+import com.kb.wms.common.paging.CursorCondition;
 import com.kb.wms.common.exception.BusinessException;
 import com.kb.wms.common.security.AuthenticatedUser;
 import com.kb.wms.common.security.UserRole;
@@ -78,7 +78,7 @@ import jakarta.persistence.EntityManager;
 @TestPropertySource(properties = "spring.flyway.enabled=false")
 class StockAllocationServiceIntegrationTest {
 
-    private static final PageCondition AL_PAGE = TestPages.firstPage(
+    private static final CursorCondition AL_PAGE = TestPages.firstCursor(
             TestPages.order("a.allocatedAt", SortDirection.DESC), TestPages.order("a.allocationId", SortDirection.DESC));
 
     private static final AuthenticatedUser HQ = new AuthenticatedUser(1L, UserRole.HQ_ADMIN, List.of(), List.of());

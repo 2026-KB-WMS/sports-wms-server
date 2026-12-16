@@ -3,9 +3,7 @@ package com.kb.wms.outbound.adapter.out.persistence;
 import com.kb.wms.common.paging.TestPages;
 import com.kb.wms.common.paging.SortDirection;
 import com.kb.wms.common.paging.CursorResult;
-import com.kb.wms.common.paging.PageResult;
 import com.kb.wms.common.paging.CursorCondition;
-import com.kb.wms.common.paging.PageCondition;
 import com.kb.wms.auth.application.port.out.UserRepository;
 import com.kb.wms.auth.domain.entity.User;
 import com.kb.wms.common.security.UserRole;
@@ -33,6 +31,7 @@ import com.kb.wms.inventory.adapter.out.persistence.repository.InventoryLotJpaRe
 import com.kb.wms.inventory.adapter.out.persistence.repository.LotJpaRepository;
 import com.kb.wms.inventory.domain.enums.LotStatus;
 import com.kb.wms.inventory.domain.enums.QualityStatus;
+import com.kb.wms.outbound.adapter.in.web.AllocationController;
 import com.kb.wms.outbound.adapter.in.web.OutboundController;
 import com.kb.wms.outbound.application.port.in.query.OutboundSearchCondition;
 import com.kb.wms.outbound.application.port.in.query.StockAllocationSearchCondition;
@@ -81,7 +80,7 @@ class OutboundQueryPersistenceAdapterTest {
 
     private static final CursorCondition OB_PAGE = CursorCondition.of(100, null, null, OutboundController.LIST_SORT);
 
-    private static final PageCondition AL_PAGE = TestPages.firstPage(
+    private static final CursorCondition AL_PAGE = TestPages.firstCursor(
             TestPages.order("a.allocatedAt", SortDirection.DESC), TestPages.order("a.allocationId", SortDirection.DESC));
 
     private static final LocalDateTime NOW = LocalDateTime.of(2026, 10, 5, 9, 0);
@@ -190,8 +189,11 @@ class OutboundQueryPersistenceAdapterTest {
                 .status(StoreOrderLineStatus.REQUESTED).build()).getStoreOrderLineId();
     }
 
+    /** 배정의 창고는 앱처럼 그 항목이 속한 발주의 창고다(ADR-039). */
     private StockAllocation allocation(Long lineId, Long inventoryLotId, long quantity, LocalDateTime at) {
-        return allocationRepository.save(StockAllocation.allocate(lineId, inventoryLotId, quantity, 1L, at));
+        Long warehouseId = storeOrderJpaRepository.findById(
+                storeOrderLineJpaRepository.findById(lineId).orElseThrow().getStoreOrderId()).orElseThrow().getWarehouseId();
+        return allocationRepository.save(StockAllocation.allocate(lineId, inventoryLotId, warehouseId, quantity, 1L, at));
     }
 
     private Outbound outbound(String no, Long orderId, Long... allocationIds) {
@@ -264,61 +266,53 @@ class OutboundQueryPersistenceAdapterTest {
     }
 
     @Test
-    @DisplayName("할당 목록은 페이지 크기만큼 자르고 전체 건수를 세며, 수량·SKU 코드로 정렬한다")
-    void searchAllocations_pagingAndSorting() {
+    @DisplayName("할당 목록은 크기만큼 자르고 다음 커서로 이어 읽으며, 수량·SKU 코드로 정렬한다")
+    void searchAllocations_cursorAndSorting() {
         StockAllocation a5 = allocation(lineA, lotEarly, 5, NOW);
         StockAllocation a3 = allocation(lineA, lotLate, 3, NOW.plusHours(1));
         StockAllocation a2 = allocation(otherLineA, lotBusan, 2, NOW.plusHours(2));
         StockAllocationSearchCondition all = StockAllocationSearchCondition.unscoped(null, null, null, null, null, null, null);
 
-        PageCondition byQuantity = TestPages.firstPage(
-                TestPages.order("a.allocatedQuantity", SortDirection.DESC), TestPages.order("a.allocationId", SortDirection.DESC));
-        PageResult<StockAllocationSummary> first = queryRepository.searchAllocations(all, new PageCondition(1, 2, byQuantity.orders()));
-        PageResult<StockAllocationSummary> second = queryRepository.searchAllocations(all, new PageCondition(2, 2, byQuantity.orders()));
+        CursorResult<StockAllocationSummary> first = queryRepository.searchAllocations(all,
+                CursorCondition.of(2, "allocatedQuantity,desc", null, AllocationController.LIST_SORT));
+        CursorResult<StockAllocationSummary> second = queryRepository.searchAllocations(all,
+                CursorCondition.of(2, "allocatedQuantity,desc", first.nextCursor(), AllocationController.LIST_SORT));
 
         assertThat(first.items()).extracting(StockAllocationSummary::allocationId)
                 .containsExactly(a5.getAllocationId(), a3.getAllocationId());
+        assertThat(first.hasNext()).isTrue();
         assertThat(second.items()).extracting(StockAllocationSummary::allocationId).containsExactly(a2.getAllocationId());
-        assertThat(first.totalElements()).isEqualTo(3);
-        assertThat(first.totalPages()).isEqualTo(2);
+        assertThat(second.hasNext()).isFalse();
 
-        PageCondition bySku = TestPages.firstPage(
-                TestPages.order("k.skuCode", SortDirection.DESC), TestPages.order("a.allocationId", SortDirection.ASC));
-        assertThat(queryRepository.searchAllocations(all, bySku).items()).hasSize(3);
+        assertThat(queryRepository.searchAllocations(all,
+                CursorCondition.of(null, "skuCode,desc", null, AllocationController.LIST_SORT)).items()).hasSize(3);
     }
 
     @Test
-    @DisplayName("전체 건수는 필터를 적용한 할당 건수다")
-    void searchAllocations_countFollowsFilter() {
+    @DisplayName("할당 목록은 정렬 필드마다 다음 커서로 끝까지, 이전 커서로 처음까지 돌아온 순서가 한 번에 읽은 순서와 같다")
+    void searchAllocations_cursorWalkEverySort() {
         allocation(lineA, lotEarly, 5, NOW);
         allocation(lineA, lotLate, 3, NOW.plusHours(1));
         allocation(otherLineA, lotBusan, 2, NOW.plusHours(2));
+        StockAllocationSearchCondition all = StockAllocationSearchCondition.unscoped(null, null, null, null, null, null, null);
 
-        PageResult<StockAllocationSummary> result = queryRepository.searchAllocations(
-                StockAllocationSearchCondition.unscoped(order, null, null, null, null, null, null), new PageCondition(1, 1, AL_PAGE.orders()));
-
-        assertThat(result.items()).hasSize(1);
-        assertThat(result.totalElements()).isEqualTo(2);
+        TestPages.assertCursorWalk(AllocationController.LIST_SORT, 3,
+                cursor -> queryRepository.searchAllocations(all, cursor), StockAllocationSummary::allocationId);
     }
 
     @Test
-    @DisplayName("할당 목록은 할당 일시 기간으로 좁히고, 기간 안의 건수만 센다")
+    @DisplayName("할당 목록은 할당 일시 기간으로 좁힌다")
     void searchAllocations_periodFilter() {
         allocation(lineA, lotEarly, 5, NOW);
         allocation(lineA, lotLate, 3, NOW.plusDays(1));
         allocation(otherLineA, lotBusan, 2, NOW.plusDays(5));
 
-        PageResult<StockAllocationSummary> inPeriod = queryRepository.searchAllocations(
+        assertThat(queryRepository.searchAllocations(
                 StockAllocationSearchCondition.unscoped(null, null, null, null, null, NOW.minusHours(1), NOW.plusDays(2)),
-                new PageCondition(1, 20, AL_PAGE.orders()));
-        PageResult<StockAllocationSummary> none = queryRepository.searchAllocations(
+                AL_PAGE).items()).hasSize(2);
+        assertThat(queryRepository.searchAllocations(
                 StockAllocationSearchCondition.unscoped(null, null, null, null, null, NOW.plusDays(10), NOW.plusDays(11)),
-                new PageCondition(1, 20, AL_PAGE.orders()));
-
-        assertThat(inPeriod.items()).hasSize(2);
-        assertThat(inPeriod.totalElements()).isEqualTo(2);
-        assertThat(none.items()).isEmpty();
-        assertThat(none.totalElements()).isZero();
+                AL_PAGE).items()).isEmpty();
     }
 
     @Test

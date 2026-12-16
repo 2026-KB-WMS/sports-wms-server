@@ -82,7 +82,7 @@ class OutboundPersistenceAdapterTest {
     }
 
     private StockAllocation allocation(Long storeOrderLineId, Long lotId, long quantity) {
-        return allocationRepository.save(StockAllocation.allocate(storeOrderLineId, lotId, quantity, 1L, NOW));
+        return allocationRepository.save(StockAllocation.allocate(storeOrderLineId, lotId, 1L, quantity, 1L, NOW));
     }
 
     private Outbound outbound(String no, Long storeOrderId, Long... allocationIds) {

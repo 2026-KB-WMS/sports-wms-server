@@ -6,8 +6,6 @@ import java.util.Optional;
 
 import com.kb.wms.common.paging.CursorCondition;
 import com.kb.wms.common.paging.CursorResult;
-import com.kb.wms.common.paging.PageCondition;
-import com.kb.wms.common.paging.PageResult;
 import com.kb.wms.outbound.application.port.in.query.OutboundSearchCondition;
 import com.kb.wms.outbound.application.port.in.query.StockAllocationSearchCondition;
 import com.kb.wms.outbound.application.port.in.result.FefoStockCandidate;
@@ -24,7 +22,9 @@ import com.kb.wms.outbound.application.port.in.result.StockAllocationView;
 public interface OutboundQueryRepository {
 
     /** 할당 목록. 할당 일시 내림차순, 같으면 할당 ID 내림차순. */
-    PageResult<StockAllocationSummary> searchAllocations(StockAllocationSearchCondition condition, PageCondition page);
+    /** 커서 페이징(ADR-032 개정, #425). 창고 조건은 배정의 창고(ADR-039)로 거르고 전체 건수는 세지 않는다. */
+    CursorResult<StockAllocationSummary> searchAllocations(StockAllocationSearchCondition condition,
+                                                           CursorCondition cursor);
 
     /** 할당 ID 목록의 요약(할당 ID 오름차순). 할당 생성 응답에 쓴다. 빈 컬렉션이면 빈 목록. */
     List<StockAllocationSummary> findAllocationSummaries(Collection<Long> allocationIds);

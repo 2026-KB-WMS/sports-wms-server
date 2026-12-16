@@ -15,10 +15,10 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-import com.kb.wms.common.paging.PageCondition;
+import com.kb.wms.common.paging.CursorCondition;
 import com.kb.wms.common.paging.SortDirection;
 import com.kb.wms.common.paging.SortSpec;
-import com.kb.wms.common.response.PageResponse;
+import com.kb.wms.common.response.CursorResponse;
 import com.kb.wms.common.security.AuthenticatedUser;
 import com.kb.wms.common.response.ApiResponse;
 import com.kb.wms.outbound.adapter.in.web.dto.request.OutboundReasonRequest;
@@ -61,7 +61,8 @@ public class AllocationController {
     }
 
     /** 목록 정렬 규칙. 기본은 할당 일시 최신순. */
-    private static final SortSpec LIST_SORT = SortSpec.builder()
+    /** 저장소 테스트가 정렬 필드마다 커서를 확인하려고 공개한다(#425). */
+    public static final SortSpec LIST_SORT = SortSpec.builder()
             .field("allocatedAt", "a.allocatedAt")
             .field("status", "a.status")
             .field("orderNo", "o.orderNo")
@@ -72,7 +73,7 @@ public class AllocationController {
             .build();
 
     @GetMapping
-    public ApiResponse<PageResponse<StockAllocationItemResponse>> getAllocations(
+    public ApiResponse<CursorResponse<StockAllocationItemResponse>> getAllocations(
             @AuthenticationPrincipal AuthenticatedUser principal,
             @RequestParam(required = false) Long storeOrderId,
             @RequestParam(required = false) Long warehouseId,
@@ -81,13 +82,13 @@ public class AllocationController {
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime allocatedFrom,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime allocatedTo,
-            @RequestParam(required = false) Integer page,
             @RequestParam(required = false) Integer size,
-            @RequestParam(required = false) String sort) {
-        PageCondition pageCondition = PageCondition.of(page, size, sort, LIST_SORT);
-        return ApiResponse.ok(PageResponse.of(
+            @RequestParam(required = false) String sort,
+            @RequestParam(required = false) String cursor) {
+        CursorCondition cursorCondition = CursorCondition.of(size, sort, cursor, LIST_SORT);
+        return ApiResponse.ok(CursorResponse.of(
                 stockAllocationUseCase.searchAllocations(StockAllocationSearchCondition.unscoped(
-                        storeOrderId, warehouseId, skuId, status, keyword, allocatedFrom, allocatedTo), pageCondition, principal),
+                        storeOrderId, warehouseId, skuId, status, keyword, allocatedFrom, allocatedTo), cursorCondition, principal),
                 StockAllocationItemResponse::from));
     }
 

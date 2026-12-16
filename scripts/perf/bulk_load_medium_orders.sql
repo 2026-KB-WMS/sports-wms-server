@@ -123,9 +123,9 @@ BEGIN
   DECLARE lo BIGINT DEFAULT @sol_base;
   DECLARE hi BIGINT DEFAULT (SELECT MAX(store_order_line_id) FROM store_order_line);
   WHILE lo < hi DO
-    INSERT INTO stock_allocation (store_order_line_id, inventory_lot_id, allocated_quantity, picked_quantity, status,
-                                  allocated_at, allocated_by, created_at)
-    SELECT l.store_order_line_id, il.inventory_lot_id, l.requested_quantity,
+    INSERT INTO stock_allocation (store_order_line_id, inventory_lot_id, warehouse_id, allocated_quantity,
+                                  picked_quantity, status, allocated_at, allocated_by, created_at)
+    SELECT l.store_order_line_id, il.inventory_lot_id, o.warehouse_id, l.requested_quantity,
            CASE WHEN o.status = 'COMPLETED' THEN l.requested_quantity ELSE 0 END,
            CASE WHEN o.status = 'COMPLETED' THEN 'PICKED' ELSE 'ALLOCATED' END,
            DATE_ADD(o.requested_at, INTERVAL 1 HOUR), @manager, DATE_ADD(o.requested_at, INTERVAL 1 HOUR)
