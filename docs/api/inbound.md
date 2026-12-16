@@ -1,7 +1,7 @@
 # Inbound 도메인 API 명세 (공급처 · 창고 발주 · 입고)
 
 > 기준은 레포. 2026-10-02 Notion(최종 수정 2026-09-24 \~ 10-02)에서 이전. 공통 규칙은 [conventions.md](conventions.md) 참고.
-> Base path: `/api/v1/suppliers`, `/api/v1/purchase-orders`, `/api/v1/inbounds`. 창고 발주·공급처 발주서 목록은 `page`·`size`·`sort`와 `data.pageInfo`를, 입고 목록은 커서 페이징(`size`·`sort`·`cursor`와 `data.cursorInfo`, #409)을 지원하고([ADR-032](../adr/032-pagination-and-sorting.md), 공통 규칙은 [conventions.md](conventions.md)), 나머지 목록(공급처, SKU별 공급처, 구역 후보)은 `data.items`만 반환한다(페이징 없음). 404는 도메인별 코드 사용.
+> Base path: `/api/v1/suppliers`, `/api/v1/purchase-orders`, `/api/v1/inbounds`. 공급처 발주서 목록은 `page`·`size`·`sort`와 `data.pageInfo`를, 입고 목록(#409)과 창고 발주 목록(#423)은 커서 페이징(`size`·`sort`·`cursor`와 `data.cursorInfo`)을 지원하고([ADR-032](../adr/032-pagination-and-sorting.md), 공통 규칙은 [conventions.md](conventions.md)), 나머지 목록(공급처, SKU별 공급처, 구역 후보)은 `data.items`만 반환한다(페이징 없음). 404는 도메인별 코드 사용.
 > 상태 전이는 [docs/domain/inbound.md](../domain/inbound.md) 참고.
 
 ## 범위
@@ -196,11 +196,11 @@
 
 ### GET /purchase-orders (P1)
 
-- Query: `status`(REQUESTED/CONFIRMED/COMPLETED/CANCELED), `warehouseId`, `supplierId`, `keyword`(발주 번호), `createdFrom`, `createdTo`(ISO-8601, 양 끝 포함: `>= createdFrom`, `<= createdTo`), `page`, `size`, `sort`.
+- Query: `status`(REQUESTED/CONFIRMED/COMPLETED/CANCELED), `warehouseId`, `supplierId`, `keyword`(발주 번호), `createdFrom`, `createdTo`(ISO-8601, 양 끝 포함: `>= createdFrom`, `<= createdTo`), `size`, `sort`, `cursor`. **커서 페이징**이다(2026-12-16, #423): 전체 건수와 페이지 번호는 없고, 다음·이전 페이지는 `cursorInfo.nextCursor`·`prevCursor`를 `cursor`로 보낸다. 항목이 없는 발주는 목록에 나오지 않는다.
 - **기간 필수**: `createdFrom`와 `createdTo`를 모두 보내야 하고 범위는 최대 92일이다(`createdTo` > `createdFrom` + 92일이면 400 `VALIDATION_ERROR`). 면제: `status`가 `REQUESTED`·`CONFIRMED`. 총 건수 계산을 인덱스 범위 스캔으로 끝내기 위한 규칙이다([ADR-032](../adr/032-pagination-and-sorting.md)).
-- 정렬: 기본은 `createdAt` 내림차순(같으면 `purchaseOrderId` 내림차순). `sort` 가능 필드: `createdAt`, `expectedAt`, `status`, `purchaseOrderNo`, `warehouseName`, `lineCount`, `totalAmount`. 응답은 `data.items`와 `data.pageInfo`.
+- 정렬: 기본은 `createdAt` 내림차순(같으면 `purchaseOrderId` 내림차순). `sort` 가능 필드: `createdAt`, `expectedAt`, `status`, `purchaseOrderNo`, `warehouseName`, `lineCount`, `totalAmount`. 입고 예정일이 없는 발주는 `expectedAt` 정렬에서 가장 이른 값처럼 놓인다. 응답은 `data.items`와 `data.cursorInfo`.
 - 응답 항목: `purchaseOrderId, purchaseOrderNo, warehouseId, warehouseName, supplierId, supplierName, status, expectedAt, lineCount, totalAmount, createdBy, createdByName, createdAt` (항목별 수량·단가는 `/details`)
-- 에러: 400(status 값/일시 형식/from>to, `page`·`size` 범위, 허용되지 않은 `sort`), 403(비담당 창고), 404 `WAREHOUSE_NOT_FOUND`/`SUPPLIER_NOT_FOUND`(존재하지 않는 `warehouseId`·`supplierId` 필터).
+- 에러: 400(status 값/일시 형식/from>to, `size` 범위, 허용되지 않은 `sort`, 읽을 수 없거나 다른 `sort`로 만든 `cursor`), 403(비담당 창고), 404 `WAREHOUSE_NOT_FOUND`/`SUPPLIER_NOT_FOUND`(존재하지 않는 `warehouseId`·`supplierId` 필터).
 
 ### GET /purchase-orders/{purchaseOrderId} (P1)
 

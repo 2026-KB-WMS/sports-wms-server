@@ -31,7 +31,7 @@ import com.kb.wms.common.documentno.DocumentNoIssuer;
 import com.kb.wms.common.documentno.DocumentNoType;
 import com.kb.wms.common.paging.TestPages;
 import com.kb.wms.common.paging.SortDirection;
-import com.kb.wms.common.paging.PageCondition;
+import com.kb.wms.common.paging.CursorCondition;
 import com.kb.wms.common.exception.BusinessException;
 import com.kb.wms.common.exception.ErrorCode;
 import com.kb.wms.common.security.AuthenticatedUser;
@@ -76,7 +76,7 @@ class PurchaseOrderServiceTest {
     private static final java.time.LocalDateTime P_FROM = java.time.LocalDateTime.of(2026, 10, 1, 0, 0);
     private static final java.time.LocalDateTime P_TO = java.time.LocalDateTime.of(2026, 10, 31, 23, 59, 59);
 
-    private static final PageCondition PAGE = TestPages.firstPage(
+    private static final CursorCondition PAGE = TestPages.firstCursor(
             TestPages.order("id", SortDirection.DESC));
 
     // 발주 5번 사용자가 만든 요청 발주의 작성자(창고 관리자)
@@ -754,7 +754,7 @@ class PurchaseOrderServiceTest {
         PurchaseOrderSearchCondition condition = PurchaseOrderSearchCondition.unscoped(
                 PurchaseOrderStatus.REQUESTED, 1L, 3L, "PO", P_FROM, P_TO);
         when(supplierRepository.existsById(3L)).thenReturn(true);
-        when(purchaseOrderQueryRepository.search(condition, PAGE)).thenReturn(TestPages.resultOf(List.of()));
+        when(purchaseOrderQueryRepository.search(condition, PAGE)).thenReturn(TestPages.cursorResultOf(List.of()));
 
         assertThat(purchaseOrderService.getPurchaseOrders(condition, PAGE, HQ).items()).isEmpty();
         verify(warehouseAvailabilityPort).requireExists(1L);
@@ -765,7 +765,7 @@ class PurchaseOrderServiceTest {
     void getPurchaseOrders_fillsSuppliers() {
         PurchaseOrderSearchCondition condition =
                 PurchaseOrderSearchCondition.unscoped(null, null, null, null, P_FROM, P_TO);
-        when(purchaseOrderQueryRepository.search(condition, PAGE)).thenReturn(TestPages.resultOf(List.of(
+        when(purchaseOrderQueryRepository.search(condition, PAGE)).thenReturn(TestPages.cursorResultOf(List.of(
                 new PurchaseOrderSummary(4L, "PO-1", 1L, "서울 물류센터", PurchaseOrderStatus.CONFIRMED, null, 2L,
                         BigDecimal.TEN, 5L, null, null),
                 new PurchaseOrderSummary(5L, "PO-2", 1L, "서울 물류센터", PurchaseOrderStatus.REQUESTED, null, 1L,
@@ -928,7 +928,7 @@ class PurchaseOrderServiceTest {
         PurchaseOrderSearchCondition all = PurchaseOrderSearchCondition.unscoped(null, null, null, null, P_FROM, P_TO);
         when(purchaseOrderQueryRepository.search(
                 new PurchaseOrderSearchCondition(null, null, null, null, P_FROM, P_TO, List.of(1L, 2L)), PAGE))
-                .thenReturn(TestPages.resultOf(List.of()));
+                .thenReturn(TestPages.cursorResultOf(List.of()));
 
         assertThat(purchaseOrderService.getPurchaseOrders(all, PAGE, manager).items()).isEmpty();
         assertError(() -> purchaseOrderService.getPurchaseOrders(
