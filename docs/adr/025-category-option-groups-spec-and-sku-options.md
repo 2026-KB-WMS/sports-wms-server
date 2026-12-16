@@ -13,7 +13,7 @@
 ## 결정
 - **카테고리-옵션 그룹 지정**(`category_option_group`): 카테고리마다 옵션 그룹을 `SPEC` 또는 `SKU`로 지정한다. 한 카테고리에서 같은 그룹은 한 번만 지정한다. 옵션 그룹 마스터 자체는 용도를 갖지 않는다.
 - **상속**: 하위 카테고리는 상위 카테고리의 지정을 상속한다. 같은 그룹이 여러 단계에 있으면 가까운 카테고리의 지정이 우선한다(용도·순서 모두). 지정은 `PUT /products/categories/{id}/option-groups`로 자신의 지정을 통째로 교체한다.
-- **옵션 값 코드**: `option_value.option_code`(영문·숫자 1~10자, 대문자 저장, 그룹 내 unique)를 신규 값 등록에서 필수로 받는다. 기존 값은 `NULL`로 두고 수정 API는 만들지 않는다.
+- **옵션 값 코드**: `option_value.option_code`(영문·숫자 1\~10자, 대문자 저장, 그룹 내 unique)를 신규 값 등록에서 필수로 받는다. 기존 값은 `NULL`로 두고 수정 API는 만들지 않는다.
 - **상품 스펙**(`product_spec`): 상품 등록·수정에서 `specOptionValueIds`로 받는다. 카테고리의 `SPEC` 그룹마다 값을 하나씩 채워야 하며, 수정은 전체 교체다. 스펙은 상품에만 저장하고 SKU로 복사하지 않는다.
 - **SKU 옵션**: SKU 등록이 `optionValueIds`를 같은 트랜잭션에서 받아 `sku_option_value`에 저장한다. 카테고리의 `SKU` 그룹마다 값을 하나씩 채워야 한다.
 - **조합 중복**: 같은 상품의 다른 SKU(비활성 포함)와 옵션 값 집합이 같으면 409 `DUPLICATE_SKU_OPTION_COMBINATION`이다. 옵션이 없는 SKU끼리도 같은 조합으로 본다.

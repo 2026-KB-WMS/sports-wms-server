@@ -1,6 +1,6 @@
 # Inbound 도메인 API 명세 (공급처 · 창고 발주 · 입고)
 
-> 기준은 레포. 2026-10-02 Notion(최종 수정 2026-09-24 ~ 10-02)에서 이전. 공통 규칙은 [conventions.md](conventions.md) 참고.
+> 기준은 레포. 2026-10-02 Notion(최종 수정 2026-09-24 \~ 10-02)에서 이전. 공통 규칙은 [conventions.md](conventions.md) 참고.
 > Base path: `/api/v1/suppliers`, `/api/v1/purchase-orders`, `/api/v1/inbounds`. 창고 발주·공급처 발주서·입고 목록은 `page`·`size`·`sort`와 `data.pageInfo`를 지원하고([ADR-032](../adr/032-pagination-and-sorting.md), 공통 규칙은 [conventions.md](conventions.md)), 나머지 목록(공급처, SKU별 공급처, 구역 후보)은 `data.items`만 반환한다(페이징 없음). 404는 도메인별 코드 사용.
 > 상태 전이는 [docs/domain/inbound.md](../domain/inbound.md) 참고.
 
@@ -143,7 +143,7 @@
 
 ### POST /suppliers (P0)
 
-- Body: `supplierCode`(≤30, unique), `supplierName`(≤200), `managerName`(≤100), `contactNumber`(≤30, 전화번호 형식), `email`(선택, ≤255, 형식 검증), `address`(선택, ≤500), `latitude`·`longitude`(선택, 쌍으로만, 위도 -90~90·경도 -180~180)
+- Body: `supplierCode`(≤30, unique), `supplierName`(≤200), `managerName`(≤100), `contactNumber`(≤30, 전화번호 형식), `email`(선택, ≤255, 형식 검증), `address`(선택, ≤500), `latitude`·`longitude`(선택, 쌍으로만, 위도 -90\~90·경도 -180\~180)
 - 201. 응답: `supplierId, supplierCode, supplierName, managerName, contactNumber, email, address, latitude, longitude, isActive, createdAt, updatedAt`
 - 에러: `DUPLICATE_SUPPLIER_CODE` 409 (DB unique 위반도 동일 매핑). 등록 시 status ACTIVE.
 

@@ -9,7 +9,7 @@
 ## 결정
 - 앱이 뜰 때 `InitialHqAdminRunner`(`auth.adapter.in.startup`, `ApplicationRunner`)가 `UserUseCase.ensureInitialHqAdmin`을 호출한다. 서비스는 `HQ_ADMIN`이 하나라도 있으면 아무것도 하지 않고(`ALREADY_EXISTS`), 없고 설정이 모두 비어 있으면 만들지 않으며(`NOT_CONFIGURED`), 설정이 있으면 `ACTIVE` 관리자를 만든다(`CREATED`).
 - 설정은 `wms.admin.{login-id,password,name,email,phone}`이며 환경변수 `WMS_ADMIN_LOGIN_ID`, `WMS_ADMIN_PASSWORD`, `WMS_ADMIN_NAME`, `WMS_ADMIN_EMAIL`, `WMS_ADMIN_PHONE`로 받는다. 기본값은 모두 비어 있다. `docker-compose.yml`은 `.env`의 값을 그대로 넘기고, 레포에는 비밀번호를 두지 않는다(`.env.example`에는 빈 키만 있다).
-- 로그인 아이디(소문자 4~20자)와 비밀번호(8자 이상, 영문·숫자·특수문자, 72바이트 이하)는 가입과 같은 규칙으로 검사하고, 이름·이메일·연락처는 비어 있지 않은지와 컬럼 길이를 본다. 일부만 설정했거나 규칙을 어기면 기동을 막지 않고 오류 로그만 남긴다. 아이디·이메일이 이미 다른 계정에 쓰이면 409로 거절되어 같은 방식으로 로그만 남긴다.
+- 로그인 아이디(소문자 4\~20자)와 비밀번호(8자 이상, 영문·숫자·특수문자, 72바이트 이하)는 가입과 같은 규칙으로 검사하고, 이름·이메일·연락처는 비어 있지 않은지와 컬럼 길이를 본다. 일부만 설정했거나 규칙을 어기면 기동을 막지 않고 오류 로그만 남긴다. 아이디·이메일이 이미 다른 계정에 쓰이면 409로 거절되어 같은 방식으로 로그만 남긴다.
 - 서버가 여러 대 동시에 뜨면 "관리자 없음 확인 후 저장" 사이에 경쟁이 생길 수 있다. 최종 방어선은 `uk_users_login_id`·`uk_users_email` 유니크 제약이며, 러너는 이때 나는 `DataIntegrityViolationException`을 "다른 인스턴스가 먼저 만들었다"로 보고 넘어간다.
 - 비밀번호는 로그와 응답 어디에도 남기지 않는다(로그에는 로그인 아이디만).
 

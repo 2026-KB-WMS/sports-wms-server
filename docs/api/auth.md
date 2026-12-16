@@ -1,6 +1,6 @@
 # 인증·계정 도메인 API 명세 (가입 · 로그인 · 내 정보 · 계정 관리)
 
-> 기준은 레포. 2026-10-08 Notion(최종 수정 2026-09-24 ~ 10-05)에서 이전. 공통 규칙은 [conventions.md](conventions.md), 역할별 호출 가능 여부는 [authorization.md](authorization.md) 참고.
+> 기준은 레포. 2026-10-08 Notion(최종 수정 2026-09-24 \~ 10-05)에서 이전. 공통 규칙은 [conventions.md](conventions.md), 역할별 호출 가능 여부는 [authorization.md](authorization.md) 참고.
 > Base path: `/api/v1/auth`, `/api/v1/users`. 사용자 목록(`GET /users`)은 `page`·`size`·`sort`와 `data.pageInfo`를 지원한다. 404는 도메인 코드 `USER_NOT_FOUND`를 쓴다.
 > 계정 상태 전이·토큰 정책은 [docs/domain/auth.md](../domain/auth.md), 결정 배경은 [ADR-011](../adr/011-jwt-access-token-only.md) 참고.
 
@@ -14,7 +14,7 @@
 - Notion 상태 컬럼은 "시작 전"이지만 코드는 구현됨(상태 컬럼이 오래됨, 코드 기준).
 - **`GET /users/{userId}`는 코드에 없다.** Notion 명세(P1, HQ_ADMIN 전용, 비활성 계정도 조회)는 남아 있지만 구현 범위(#162)에서 빠졌다. 사용자 상세 화면이 필요해지면 명세를 먼저 확정한 뒤 추가한다(미결).
 - Notion의 `pageInfo`와 일반 `NOT_FOUND`는 현재 구현 기준과 다름 → conventions.md 기준 따름. 사용자가 없을 때 404 코드는 `USER_NOT_FOUND`다(`GET /auth/me`, `PATCH /users/{userId}`).
-- **로그인 아이디 형식**: Notion은 "최대 50자"만 적었다. 구현은 서비스에서 앞뒤 공백을 자르고 **소문자로 바꾼 뒤** 영문 소문자·숫자·밑줄 4~20자만 허용한다(DB 컬럼은 `VARCHAR(50)`, 요청 DTO 검증은 50자 이하). 로그인도 같은 방식으로 소문자로 바꿔 조회하므로 대소문자를 구분하지 않는다.
+- **로그인 아이디 형식**: Notion은 "최대 50자"만 적었다. 구현은 서비스에서 앞뒤 공백을 자르고 **소문자로 바꾼 뒤** 영문 소문자·숫자·밑줄 4\~20자만 허용한다(DB 컬럼은 `VARCHAR(50)`, 요청 DTO 검증은 50자 이하). 로그인도 같은 방식으로 소문자로 바꿔 조회하므로 대소문자를 구분하지 않는다.
 - **비밀번호 규칙**(Notion에서 미결이던 항목, 구현에서 확정): 8자 이상, 영문·숫자·특수문자 각 1자 이상, UTF-8 72바이트 이하(BCrypt 한계). 해시는 BCrypt.
 - **`PATCH /users/{userId}` 추가 규칙(명세에 없이 서비스에 넣음)**: 소속(창고·지점 멤버)이 있는 사용자의 `role` 변경은 409 `AFFILIATION_ASSIGNED`, 창고 관리자·점주를 소속 없이 `ACTIVE`로 만들면 409 `AFFILIATION_REQUIRED`, 허용되지 않는 상태 전이는 409 `INVALID_USER_STATUS_TRANSITION`. 상태가 바뀌면 `StatusHistory`(`entity_type` `USER`)에 이전·이후 상태와 처리자를 기록한다(사유는 받지 않는다).
 - **상태 전이 허용 범위(Notion 미결을 구현에서 확정)**: 재활성화(`INACTIVE`→`ACTIVE`)와 가입 반려(`PENDING`→`INACTIVE`)를 둘 다 허용한다. `approve`/`deactivate` 별도 엔드포인트로 나누지 않고 `PATCH`의 `status` 하나로 처리한다. `PENDING`으로 되돌리기와 같은 상태로의 변경은 409.
@@ -42,7 +42,7 @@
 
 | 필드 | 타입 | 규칙 |
 |---|---|---|
-| loginId | string | 영문 소문자·숫자·밑줄 4~20자(대문자는 소문자로 저장), 중복 불가 |
+| loginId | string | 영문 소문자·숫자·밑줄 4\~20자(대문자는 소문자로 저장), 중복 불가 |
 | password | string | 8자 이상, 영문·숫자·특수문자 포함, 72바이트 이하 |
 | name | string | 최대 100자 |
 | email | string | 이메일 형식, 최대 255자, 중복 불가 |
@@ -121,7 +121,7 @@
 | status | `PENDING` / `ACTIVE` / `INACTIVE`. 허용 값이 아니면 400 |
 | keyword | 이름·로그인 아이디·이메일 부분 일치(대소문자 무시) |
 
-- 필터를 주지 않으면 모든 역할·상태를 반환한다. `page`(기본 1)·`size`(기본 20, 1~100)·`sort`를 받고 응답은 `data.items`와 `data.pageInfo`다([ADR-032](../adr/032-pagination-and-sorting.md), 공통 규칙은 [conventions.md](conventions.md)).
+- 필터를 주지 않으면 모든 역할·상태를 반환한다. `page`(기본 1)·`size`(기본 20, 1\~100)·`sort`를 받고 응답은 `data.items`와 `data.pageInfo`다([ADR-032](../adr/032-pagination-and-sorting.md), 공통 규칙은 [conventions.md](conventions.md)).
 - 정렬: 기본은 가입 일시 `createdAt` 내림차순(같으면 `userId` 내림차순). `sort` 가능 필드: `createdAt`, `name`, `loginId`, `role`, `status`.
 - 200. `data.items[]`: `userId, loginId, name, email, phone, role, status, lastLoginAt, createdAt`. 창고·지점 소속은 포함하지 않는다(`GET /warehouses/managers`, `GET /stores/managers`).
 - 오류: 400 `VALIDATION_ERROR`, 401 `UNAUTHORIZED`, 403 `FORBIDDEN`(HQ_ADMIN이 아님).
