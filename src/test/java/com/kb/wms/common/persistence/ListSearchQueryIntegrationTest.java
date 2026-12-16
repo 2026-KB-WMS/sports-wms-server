@@ -15,10 +15,12 @@ import org.springframework.transaction.annotation.Transactional;
 import com.kb.wms.common.paging.TestPages;
 import com.kb.wms.common.paging.SortDirection;
 import com.kb.wms.common.paging.PageResult;
+import com.kb.wms.common.paging.CursorCondition;
 import com.kb.wms.common.paging.PageCondition;
 import com.kb.wms.product.application.port.in.query.BrandSearchCondition;
 import com.kb.wms.product.application.port.in.query.CategorySearchCondition;
 import com.kb.wms.product.application.port.in.query.ProductSearchCondition;
+import com.kb.wms.product.adapter.in.web.ProductSkuController;
 import com.kb.wms.product.application.port.in.query.ProductSkuSearchCondition;
 import com.kb.wms.product.application.port.out.BrandRepository;
 import com.kb.wms.product.application.port.out.CategoryRepository;
@@ -50,7 +52,7 @@ class ListSearchQueryIntegrationTest {
 
     private static final PageCondition PRODUCT_PAGE = TestPages.firstPage(TestPages.order("p.createdAt", SortDirection.DESC), TestPages.order("p.productId", SortDirection.DESC));
 
-    private static final PageCondition SKU_PAGE = TestPages.firstPage(TestPages.order("s.createdAt", SortDirection.DESC), TestPages.order("s.skuId", SortDirection.DESC));
+    private static final CursorCondition SKU_PAGE = TestPages.firstCursor(TestPages.order("s.createdAt", SortDirection.DESC), TestPages.order("s.skuId", SortDirection.DESC));
 
     @Autowired private BrandRepository brandRepository;
     @Autowired private CategoryRepository categoryRepository;
@@ -151,28 +153,23 @@ class ListSearchQueryIntegrationTest {
     }
 
     @Test
-    @DisplayName("SKU: 페이지로 자르고 전체 건수를 세며, 조인한 상품명과 SKU 코드로 정렬한다")
-    void skus_pagingAndSort() {
-        PageCondition byProductName = TestPages.firstPage(
-                TestPages.order("p.name", SortDirection.ASC), TestPages.order("s.skuId", SortDirection.ASC));
-        PageCondition bySkuCodeDesc = TestPages.firstPage(
-                TestPages.order("s.skuCode", SortDirection.DESC), TestPages.order("s.skuId", SortDirection.DESC));
+    @DisplayName("SKU: 커서로 다음·이전 페이지를 넘기고, 조인한 상품명과 SKU 코드로 정렬한다")
+    void skus_cursorAndSort() {
         ProductSkuSearchCondition all = new ProductSkuSearchCondition(null, null, null, null, null);
 
-        var first = productSkuRepository.search(all, new PageCondition(1, 1, byProductName.orders()));
-        var second = productSkuRepository.search(all, new PageCondition(2, 1, byProductName.orders()));
+        var first = productSkuRepository.search(all, CursorCondition.of(1, "productName,asc", null, ProductSkuController.LIST_SORT));
+        var second = productSkuRepository.search(all,
+                CursorCondition.of(1, "productName,asc", first.nextCursor(), ProductSkuController.LIST_SORT));
 
         // 가나다 순으로 "배드민턴 신발" < "아스트록스 라켓"이라 오름차순이면 신발 SKU가 먼저다
         assertThat(first.items()).extracting(ProductSku::getSkuCode).containsExactly("SKU-SHOE-270");
         assertThat(second.items()).extracting(ProductSku::getSkuCode).containsExactly("SKU-RED");
-        assertThat(first.totalElements()).isEqualTo(2);
-        assertThat(first.totalPages()).isEqualTo(2);
-        assertThat(productSkuRepository.search(all, bySkuCodeDesc).items())
+        assertThat(second.hasNext()).isFalse();
+        assertThat(productSkuRepository.search(all, CursorCondition.of(10, "skuCode,desc", null, ProductSkuController.LIST_SORT)).items())
                 .extracting(ProductSku::getSkuCode).containsExactly("SKU-SHOE-270", "SKU-RED");
-        // 필터(브랜드)가 건수에 반영된다
-        assertThat(productSkuRepository.search(
-                new ProductSkuSearchCondition(null, brandA.getBrandId(), null, null, null),
-                new PageCondition(1, 1, byProductName.orders())).totalElements()).isEqualTo(1);
+        // 정렬 필드마다 다음 커서로 끝까지, 이전 커서로 처음까지 돌아온 순서가 한 번에 읽은 순서와 같다
+        TestPages.assertCursorWalk(ProductSkuController.LIST_SORT, 2,
+                cursor -> productSkuRepository.search(all, cursor), ProductSku::getSkuId);
     }
 
     @Test

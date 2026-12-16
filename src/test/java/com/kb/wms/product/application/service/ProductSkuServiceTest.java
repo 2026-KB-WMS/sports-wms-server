@@ -22,8 +22,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import com.kb.wms.common.paging.TestPages;
 import com.kb.wms.common.paging.SortDirection;
-import com.kb.wms.common.paging.PageResult;
-import com.kb.wms.common.paging.PageCondition;
+import com.kb.wms.common.paging.CursorCondition;
 import com.kb.wms.common.exception.BusinessException;
 import com.kb.wms.common.exception.ErrorCode;
 import com.kb.wms.common.security.AuthenticatedUser;
@@ -57,7 +56,7 @@ import com.kb.wms.product.exception.ProductErrorCode;
 @ExtendWith(MockitoExtension.class)
 class ProductSkuServiceTest {
 
-    private static final PageCondition SKU_PAGE = TestPages.firstPage(TestPages.order("s.createdAt", SortDirection.DESC), TestPages.order("s.skuId", SortDirection.DESC));
+    private static final CursorCondition SKU_PAGE = TestPages.firstCursor(TestPages.order("s.createdAt", SortDirection.DESC), TestPages.order("s.skuId", SortDirection.DESC));
 
     @Mock
     private ProductSkuRepository productSkuRepository;
@@ -339,7 +338,7 @@ class ProductSkuServiceTest {
         when(productRepository.findById(1L)).thenReturn(Optional.of(mockActiveProduct()));
         when(brandRepository.findById(2L)).thenReturn(Optional.of(Brand.register("브랜드 A", null)));
         when(categoryRepository.findById(3L)).thenReturn(Optional.of(Category.register(null, "RACKET", "라켓", 1, 0)));
-        when(productSkuRepository.search(condition, SKU_PAGE)).thenReturn(TestPages.resultOf(skus));
+        when(productSkuRepository.search(condition, SKU_PAGE)).thenReturn(TestPages.cursorResultOf(skus));
 
         assertThat(productSkuService.getSkus(condition, SKU_PAGE).items()).isEqualTo(skus);
     }
@@ -704,9 +703,9 @@ class ProductSkuServiceTest {
     @DisplayName("점주의 SKU 목록은 isActive 필터와 상관없이 활성 SKU만 조회하고, 본사는 필터를 그대로 쓴다")
     void getSkus_storeOwnerOnlyActive() {
         when(productSkuRepository.search(new ProductSkuSearchCondition(null, null, null, "SKU", true), SKU_PAGE))
-                .thenReturn(TestPages.resultOf(List.of()));
+                .thenReturn(TestPages.cursorResultOf(List.of()));
         when(productSkuRepository.search(new ProductSkuSearchCondition(null, null, null, "SKU", false), SKU_PAGE))
-                .thenReturn(TestPages.resultOf(List.of()));
+                .thenReturn(TestPages.cursorResultOf(List.of()));
 
         productSkuService.getSkus(new ProductSkuSearchCondition(null, null, null, "SKU", false), SKU_PAGE, storeOwner);
         productSkuService.getSkus(new ProductSkuSearchCondition(null, null, null, "SKU", false), SKU_PAGE, hqAdmin);

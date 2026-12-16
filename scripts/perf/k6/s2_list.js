@@ -51,8 +51,8 @@ const TARGETS = {
     ['all', {}], ['status', { status: 'COMPLETED' }], ['warehouse', { warehouseId: 1 }]] },
   'purchase-orders': { path: '/purchase-orders', paged: true, variants: [
     ['all', {}], ['warehouse', { warehouseId: 1 }]] },
-  skus: { path: '/products/skus', paged: true, variants: [
-    ['all', {}], ['deep', {}], ['active', { isActive: true }], ['keyword', { keyword: 'PERF-S00001' }]] },
+  skus: { path: '/products/skus', cursor: true, variants: [
+    ['all', {}], ['next', {}], ['active', { isActive: true }], ['keyword', { keyword: 'PERF-S00001' }]] },
   // 문서 목록에는 없지만 S1 중 느린 것이 관찰돼 함께 잰다
   lots: { path: '/lots', cursor: true, variants: [
     ['all', {}], ['next', {}], ['sku', { skuId: 'sku' }]] },
@@ -129,12 +129,10 @@ export function setup() {
   // SKU 필터용 ID: 전체 범위에 퍼진 SKU 100페이지 중 일부에서 뽑는다
   const skuIds = [];
   if (cfg.variants.some(([, f]) => Object.values(f).includes('sku'))) {
-    const first = http.get(`${BASE}/products/skus?size=100&page=1`, auth(token));
-    if (first.status !== 200) fail(`SKU 조회 실패 ${first.status}`);
-    const totalPages = first.json('data.pageInfo.totalPages');
-    for (let i = 0; i < 20; i++) {
-      const page = 1 + Math.round((i * (totalPages - 1)) / 19);
-      const res = page === 1 ? first : http.get(`${BASE}/products/skus?size=100&page=${page}`, auth(token));
+    // SKU 목록은 커서 방식이라 페이지로 건너뛸 수 없다. SKU 코드 순과 역순 앞쪽, 등록순 앞쪽을 섞어 고른다.
+    for (const sort of ['skuCode,asc', 'skuCode,desc', 'createdAt,asc', 'createdAt,desc']) {
+      const res = http.get(`${BASE}/products/skus?size=100&sort=${sort}`, auth(token));
+      if (res.status !== 200) fail(`SKU 조회 실패 ${res.status}`);
       for (const item of res.json('data.items')) skuIds.push(item.skuId);
     }
   }

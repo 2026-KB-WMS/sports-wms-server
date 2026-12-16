@@ -74,12 +74,13 @@ def busiest_product_id(base_url, token):
     """SKU가 가장 많은 상품. 상품별 옵션 그룹 조회는 SKU 수에 비례해 쿼리가 늘기 때문에 이 상품으로 잰다."""
     counts = {}
     data = base.Api(base_url).get('/products/skus?size=100', token)
-    pages = data['pageInfo']['totalPages']
-    for page in range(1, pages + 1):
-        if page > 1:
-            data = base.Api(base_url).get('/products/skus?size=100&page=%d' % page, token)
+    while True:
         for item in data['items']:
             counts[item['productId']] = counts.get(item['productId'], 0) + 1
+        cursor = data['cursorInfo']['nextCursor']
+        if not cursor:
+            break
+        data = base.Api(base_url).get('/products/skus?size=100&cursor=%s' % cursor, token)
     return max(counts, key=counts.get)
 
 

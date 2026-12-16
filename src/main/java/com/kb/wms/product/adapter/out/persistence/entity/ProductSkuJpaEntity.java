@@ -13,6 +13,7 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import lombok.AccessLevel;
@@ -25,7 +26,8 @@ import lombok.NoArgsConstructor;
         uniqueConstraints = {
                 @UniqueConstraint(name = "uk_product_sku_code", columnNames = "sku_code"),
                 @UniqueConstraint(name = "uk_product_sku_barcode", columnNames = "barcode")
-        })
+        },
+        indexes = @Index(name = "idx_product_sku_created_at", columnList = "created_at, sku_id"))
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class ProductSkuJpaEntity extends BaseTimeEntity {
