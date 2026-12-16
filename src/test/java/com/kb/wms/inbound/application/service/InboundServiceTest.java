@@ -30,7 +30,7 @@ import com.kb.wms.common.documentno.DocumentNoIssuer;
 import com.kb.wms.common.documentno.DocumentNoType;
 import com.kb.wms.common.paging.TestPages;
 import com.kb.wms.common.paging.SortDirection;
-import com.kb.wms.common.paging.PageCondition;
+import com.kb.wms.common.paging.CursorCondition;
 import com.kb.wms.common.exception.BusinessException;
 import com.kb.wms.common.exception.ErrorCode;
 import com.kb.wms.common.security.AuthenticatedUser;
@@ -66,7 +66,7 @@ class InboundServiceTest {
     private static final java.time.LocalDateTime P_FROM = java.time.LocalDateTime.of(2026, 10, 1, 0, 0);
     private static final java.time.LocalDateTime P_TO = java.time.LocalDateTime.of(2026, 10, 31, 23, 59, 59);
 
-    private static final PageCondition PAGE = TestPages.firstPage(
+    private static final CursorCondition PAGE = TestPages.firstCursor(
             TestPages.order("id", SortDirection.DESC));
 
     private static final AuthenticatedUser HQ = new AuthenticatedUser(1L, UserRole.HQ_ADMIN, List.of(), List.of());
@@ -388,7 +388,7 @@ class InboundServiceTest {
                 InboundStatus.ARRIVED, 1L, 4L, 8L, "IB-", P_FROM, P_TO);
         when(purchaseOrderRepository.findById(4L)).thenReturn(java.util.Optional.of(purchaseOrder(PurchaseOrderStatus.CONFIRMED)));
         when(supplierOrderRepository.findById(8L)).thenReturn(Optional.of(supplierOrder(SupplierOrderStatus.ISSUED)));
-        when(inboundQueryRepository.search(condition, PAGE)).thenReturn(TestPages.resultOf(List.of()));
+        when(inboundQueryRepository.search(condition, PAGE)).thenReturn(TestPages.cursorResultOf(List.of()));
 
         assertThat(inboundService.getInbounds(condition, PAGE, HQ).items()).isEmpty();
         verify(warehouseAvailabilityPort).requireExists(1L);
@@ -552,7 +552,7 @@ class InboundServiceTest {
     void getInbounds_scope() {
         when(inboundQueryRepository.search(
                 new InboundSearchCondition(null, null, null, null, null, P_FROM, P_TO, List.of(1L, 2L)), PAGE))
-                .thenReturn(TestPages.resultOf(List.of()));
+                .thenReturn(TestPages.cursorResultOf(List.of()));
 
         assertThat(inboundService.getInbounds(
                 InboundSearchCondition.unscoped(null, null, null, null, null, P_FROM, P_TO), PAGE, MANAGER).items()).isEmpty();

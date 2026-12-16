@@ -31,8 +31,8 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import com.kb.wms.common.paging.SortOrder;
 import com.kb.wms.common.paging.SortDirection;
-import com.kb.wms.common.paging.PageResult;
-import com.kb.wms.common.paging.PageCondition;
+import com.kb.wms.common.paging.CursorResult;
+import com.kb.wms.common.paging.CursorCondition;
 import com.kb.wms.common.paging.TestPages;
 import com.kb.wms.common.exception.BusinessException;
 import com.kb.wms.common.exception.ErrorCode;
@@ -221,7 +221,7 @@ class InboundControllerTest {
     @Test
     @DisplayName("입고 목록은 data.items로 반환하고 필터를 조회 조건으로 넘긴다")
     void list_success() throws Exception {
-        when(inboundUseCase.getInbounds(any(InboundSearchCondition.class), any(), any())).thenReturn(TestPages.resultOf(List.of(summary())));
+        when(inboundUseCase.getInbounds(any(InboundSearchCondition.class), any(), any())).thenReturn(TestPages.cursorResultOf(List.of(summary())));
 
         mockMvc.perform(get("/api/v1/inbounds")
                         .param("status", "INSPECTING")
@@ -583,49 +583,52 @@ class InboundControllerTest {
     }
 
     @Test
-    @DisplayName("입고 목록은 page·size·sort를 페이지 조건으로 넘기고 pageInfo를 담아 반환한다")
+    @DisplayName("입고 목록은 size·sort·cursor를 커서 조건으로 넘기고 cursorInfo를 담아 반환한다")
     void list_paging() throws Exception {
+        CursorCondition base = CursorCondition.of(5, "inboundNo,asc", null, InboundController.LIST_SORT);
+        String cursor = CursorResult.of(List.of("x"), List.of(List.<Object>of("IB-009", 9L)), true, base).nextCursor();
         when(inboundUseCase.getInbounds(any(InboundSearchCondition.class), any(), any()))
-                .thenReturn(new PageResult<>(List.of(), 2, 5, 11, "inboundNo,asc"));
+                .thenReturn(new CursorResult<>(List.of(), 5, "inboundNo,asc", "next-c", "prev-c"));
 
-        mockMvc.perform(get("/api/v1/inbounds").param("page", "2").param("size", "5").param("sort", "inboundNo,asc"))
+        mockMvc.perform(get("/api/v1/inbounds").param("size", "5").param("sort", "inboundNo,asc").param("cursor", cursor))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items").isEmpty())
-                .andExpect(jsonPath("$.data.pageInfo.page").value(2))
-                .andExpect(jsonPath("$.data.pageInfo.size").value(5))
-                .andExpect(jsonPath("$.data.pageInfo.totalElements").value(11))
-                .andExpect(jsonPath("$.data.pageInfo.totalPages").value(3))
-                .andExpect(jsonPath("$.data.pageInfo.sort").value("inboundNo,asc"));
+                .andExpect(jsonPath("$.data.pageInfo").doesNotExist())
+                .andExpect(jsonPath("$.data.cursorInfo.size").value(5))
+                .andExpect(jsonPath("$.data.cursorInfo.sort").value("inboundNo,asc"))
+                .andExpect(jsonPath("$.data.cursorInfo.hasNext").value(true))
+                .andExpect(jsonPath("$.data.cursorInfo.nextCursor").value("next-c"))
+                .andExpect(jsonPath("$.data.cursorInfo.prevCursor").value("prev-c"));
 
-        ArgumentCaptor<PageCondition> captor = ArgumentCaptor.forClass(PageCondition.class);
+        ArgumentCaptor<CursorCondition> captor = ArgumentCaptor.forClass(CursorCondition.class);
         verify(inboundUseCase).getInbounds(any(InboundSearchCondition.class), captor.capture(), any());
-        PageCondition page = captor.getValue();
-        assertThat(page.page()).isEqualTo(2);
-        assertThat(page.size()).isEqualTo(5);
-        assertThat(page.orders()).extracting(SortOrder::property).containsExactly("i.inboundNo", "i.inboundId");
-        assertThat(page.orders()).extracting(SortOrder::direction).containsOnly(SortDirection.ASC);
+        CursorCondition condition = captor.getValue();
+        assertThat(condition.size()).isEqualTo(5);
+        assertThat(condition.orders()).extracting(SortOrder::property).containsExactly("i.inboundNo", "i.inboundId");
+        assertThat(condition.orders()).extracting(SortOrder::direction).containsOnly(SortDirection.ASC);
+        assertThat(condition.after()).containsExactly("IB-009", 9L);
     }
 
     @Test
-    @DisplayName("입고 목록은 page·size·sort를 생략하면 1페이지, 20건, 기본 정렬(arrivedAt,desc)이다")
+    @DisplayName("입고 목록은 size·sort·cursor를 생략하면 첫 페이지, 20건, 기본 정렬(arrivedAt,desc)이다")
     void list_defaultPaging() throws Exception {
         when(inboundUseCase.getInbounds(any(InboundSearchCondition.class), any(), any()))
-                .thenReturn(new PageResult<>(List.of(), 1, 20, 0, "arrivedAt,desc"));
+                .thenReturn(new CursorResult<>(List.of(), 20, "arrivedAt,desc", null, null));
 
         mockMvc.perform(get("/api/v1/inbounds"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.pageInfo.totalPages").value(0))
-                .andExpect(jsonPath("$.data.pageInfo.sort").value("arrivedAt,desc"));
+                .andExpect(jsonPath("$.data.cursorInfo.hasNext").value(false))
+                .andExpect(jsonPath("$.data.cursorInfo.sort").value("arrivedAt,desc"));
 
-        ArgumentCaptor<PageCondition> captor = ArgumentCaptor.forClass(PageCondition.class);
+        ArgumentCaptor<CursorCondition> captor = ArgumentCaptor.forClass(CursorCondition.class);
         verify(inboundUseCase).getInbounds(any(InboundSearchCondition.class), captor.capture(), any());
-        assertThat(captor.getValue().page()).isEqualTo(1);
+        assertThat(captor.getValue().first()).isTrue();
         assertThat(captor.getValue().size()).isEqualTo(20);
         assertThat(captor.getValue().sortLabel()).isEqualTo("arrivedAt,desc");
     }
 
     @Test
-    @DisplayName("입고 목록의 허용되지 않은 sort 필드와 범위를 벗어난 page·size는 400을 반환한다")
+    @DisplayName("입고 목록의 허용되지 않은 sort 필드, 범위를 벗어난 size, 읽을 수 없는 cursor는 400을 반환한다")
     void list_invalidPaging() throws Exception {
         mockMvc.perform(get("/api/v1/inbounds").param("sort", "password,asc"))
                 .andExpect(status().isBadRequest())
@@ -634,7 +637,7 @@ class InboundControllerTest {
                 .andExpect(status().isBadRequest());
         mockMvc.perform(get("/api/v1/inbounds").param("size", "101"))
                 .andExpect(status().isBadRequest());
-        mockMvc.perform(get("/api/v1/inbounds").param("page", "0"))
+        mockMvc.perform(get("/api/v1/inbounds").param("cursor", "not-a-cursor"))
                 .andExpect(status().isBadRequest());
 
         verifyNoInteractions(inboundUseCase);

@@ -1,9 +1,9 @@
 package com.kb.wms.inbound.adapter.out.persistence;
 
 import com.kb.wms.common.paging.TestPages;
-import com.kb.wms.common.paging.PageResult;
+import com.kb.wms.common.paging.CursorResult;
 import com.kb.wms.common.paging.SortDirection;
-import com.kb.wms.common.paging.PageCondition;
+import com.kb.wms.common.paging.CursorCondition;
 import com.kb.wms.auth.application.port.out.UserRepository;
 import com.kb.wms.auth.domain.entity.User;
 import com.kb.wms.common.security.UserRole;
@@ -25,6 +25,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.kb.wms.inbound.adapter.in.web.InboundController;
 import com.kb.wms.inbound.application.port.in.query.InboundSearchCondition;
 import com.kb.wms.inbound.application.port.in.query.SectionCandidateCondition;
 import com.kb.wms.inbound.application.port.in.result.InboundLineView;
@@ -74,53 +75,52 @@ import com.kb.wms.warehouse.domain.enums.WarehouseStatus;
 @TestPropertySource(properties = "spring.flyway.enabled=false")
 class InboundPersistenceAdapterTest {
 
-    private static final PageCondition PAGE = TestPages.firstPage(
-            TestPages.order("i.arrivedAt", SortDirection.DESC),
-            TestPages.order("i.inboundId", SortDirection.DESC));
+    /** 기본 정렬(도착 일시 내림차순) 첫 페이지, 넉넉한 크기 */
+    private static final CursorCondition PAGE = cursor(100, null);
+
+    private static CursorCondition cursor(int size, String sort) {
+        return CursorCondition.of(size, sort, null, InboundController.LIST_SORT);
+    }
 
     @Test
-    @DisplayName("페이지 크기만큼 자르고 전체 건수는 입고 건수로 센다 (검수 항목이 여러 개여도 1건)")
+    @DisplayName("기본 정렬(도착 일시 내림차순)로 크기만큼 자르고, 다음·이전 커서로 이어서 읽는다")
     void search_paging() {
         InboundSearchCondition all = condition(null, null, null, null, null, null);
 
-        PageResult<InboundSummary> first = queryRepository.search(all, new PageCondition(1, 3, PAGE.orders()));
-        PageResult<InboundSummary> second = queryRepository.search(all, new PageCondition(2, 3, PAGE.orders()));
-
+        CursorResult<InboundSummary> first = queryRepository.search(all, cursor(3, null));
         assertThat(first.items()).extracting(InboundSummary::inboundId).containsExactly(ib4, ib3, ib2);
+        assertThat(first.hasNext()).isTrue();
+        assertThat(first.hasPrev()).isFalse();
+        assertThat(first.sort()).isEqualTo("arrivedAt,desc");
+
+        CursorResult<InboundSummary> second = queryRepository.search(all,
+                CursorCondition.of(3, null, first.nextCursor(), InboundController.LIST_SORT));
         assertThat(second.items()).extracting(InboundSummary::inboundId).containsExactly(ib1);
-        assertThat(first.totalElements()).isEqualTo(4);
-        assertThat(first.totalPages()).isEqualTo(2);
-        assertThat(first.sort()).isEqualTo("i.arrivedAt,desc");
+        assertThat(second.hasNext()).isFalse();
+        assertThat(second.hasPrev()).isTrue();
     }
 
     @Test
-    @DisplayName("전체 건수는 필터가 적용된 입고 건수다")
-    void search_pagingCountFollowsFilter() {
-        PageResult<InboundSummary> result = queryRepository.search(
-                condition(null, seoul, null, null, null, null), new PageCondition(1, 2, PAGE.orders()));
+    @DisplayName("필터가 적용된 입고만 읽는다 (검수 항목이 여러 개여도 1건)")
+    void search_filter() {
+        CursorResult<InboundSummary> result = queryRepository.search(
+                condition(null, seoul, null, null, null, null), cursor(20, null));
 
         // 서울 입고는 IB1·IB2·IB4 세 건
-        assertThat(result.items()).hasSize(2);
-        assertThat(result.totalElements()).isEqualTo(3);
-        assertThat(result.totalPages()).isEqualTo(2);
+        assertThat(result.items()).extracting(InboundSummary::inboundId).containsExactly(ib4, ib2, ib1);
+        assertThat(result.hasNext()).isFalse();
     }
 
     @Test
-    @DisplayName("검수 항목 수(집계)로 정렬하고, 항목이 없는 입고는 0건으로 센다")
+    @DisplayName("검수 항목 수로 정렬하고, 항목이 없는 입고는 0건으로 센다")
     void search_sortedByLineCount() {
         InboundSearchCondition all = condition(null, null, null, null, null, null);
 
-        PageCondition desc = TestPages.firstPage(
-                TestPages.order("count(l)", SortDirection.DESC), TestPages.order("i.inboundId", SortDirection.DESC));
-        PageCondition asc = TestPages.firstPage(
-                TestPages.order("count(l)", SortDirection.ASC), TestPages.order("i.inboundId", SortDirection.ASC));
-
         // IB1 2줄, IB2 1줄, IB3·IB4 0줄(같은 값은 ID 순)
-        assertThat(queryRepository.search(all, desc).items())
+        assertThat(queryRepository.search(all, cursor(20, "lineCount,desc")).items())
                 .extracting(InboundSummary::inboundId).containsExactly(ib1, ib2, ib4, ib3);
-        assertThat(queryRepository.search(all, asc).items())
+        assertThat(queryRepository.search(all, cursor(20, "lineCount,asc")).items())
                 .extracting(InboundSummary::inboundId).containsExactly(ib3, ib4, ib2, ib1);
-        assertThat(queryRepository.search(all, desc).totalElements()).isEqualTo(4);
     }
 
     @Test
@@ -128,26 +128,19 @@ class InboundPersistenceAdapterTest {
     void search_sorted() {
         InboundSearchCondition all = condition(null, null, null, null, null, null);
 
-        PageCondition byWarehouse = TestPages.firstPage(
-                TestPages.order("w.name", SortDirection.ASC), TestPages.order("i.inboundId", SortDirection.ASC));
-        PageCondition byNo = TestPages.firstPage(
-                TestPages.order("i.inboundNo", SortDirection.DESC), TestPages.order("i.inboundId", SortDirection.DESC));
-
         // 부산 → 서울(ID 오름차순)
-        assertThat(queryRepository.search(all, byWarehouse).items())
+        assertThat(queryRepository.search(all, cursor(20, "warehouseName,asc")).items())
                 .extracting(InboundSummary::inboundId).containsExactly(ib3, ib1, ib2, ib4);
-        assertThat(queryRepository.search(all, byNo).items())
+        assertThat(queryRepository.search(all, cursor(20, "inboundNo,desc")).items())
                 .extracting(InboundSummary::inboundId).containsExactly(ib4, ib3, ib2, ib1);
     }
 
     @Test
-    @DisplayName("범위를 넘어선 페이지는 빈 목록이고 전체 건수는 그대로다")
-    void search_pageBeyondEnd() {
-        PageResult<InboundSummary> result = queryRepository.search(
-                condition(null, null, null, null, null, null), new PageCondition(5, 3, PAGE.orders()));
-
-        assertThat(result.items()).isEmpty();
-        assertThat(result.totalElements()).isEqualTo(4);
+    @DisplayName("모든 정렬 필드에서 다음 커서로 끝까지, 이전 커서로 처음까지 같은 순서로 읽는다")
+    void search_cursorWalkAllSorts() {
+        InboundSearchCondition all = condition(null, null, null, null, null, null);
+        TestPages.assertCursorWalk(InboundController.LIST_SORT, 4,
+                c -> queryRepository.search(all, c), InboundSummary::inboundId);
     }
 
     private static final LocalDate MANUFACTURED = LocalDate.of(2026, 1, 1);

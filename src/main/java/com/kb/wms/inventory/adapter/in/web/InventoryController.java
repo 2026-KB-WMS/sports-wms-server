@@ -106,7 +106,7 @@ public class InventoryController {
             .field("allocatedQuantity", "il.allocatedQuantity")
             .field("availableQuantity", "(case when il.qualityStatus = com.kb.wms.inventory.domain.enums.QualityStatus.AVAILABLE and l.status = com.kb.wms.inventory.domain.enums.LotStatus.AVAILABLE then il.onHandQuantity - il.allocatedQuantity else 0L end)")
             .field("qualityStatus", "il.qualityStatus")
-            .field("lastCountedAt", "coalesce(il.lastCountedAt, {ts '1900-01-01 00:00:00'})")
+            .field("lastCountedAt", "coalesce(il.lastCountedAt, {ts '1970-01-01 00:00:00'})")
             .defaultOrder("expiryDate", SortDirection.ASC)
             .tieBreaker("il.inventoryLotId")
             .build();
