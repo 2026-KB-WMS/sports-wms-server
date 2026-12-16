@@ -135,7 +135,7 @@
 
 ## POST /products/option-groups/{optionGroupId}/values
 
-- Body: `optionCode`(**필수**, 영문·숫자 1~10자, 서버가 대문자로 저장, 그룹 내 unique), `value`(≤100, 그룹 내 unique), `sortOrder`
+- Body: `optionCode`(**필수**, 영문·숫자 1\~10자, 서버가 대문자로 저장, 그룹 내 unique), `value`(≤100, 그룹 내 unique), `sortOrder`
 - `optionCode`는 SKU 코드 자동 생성에 쓴다. 코드 도입 전에 만든 값은 `null`이며 수정 API는 없다(코드가 없는 값을 고르면 SKU 코드를 직접 입력해야 한다).
 - 응답: `optionValueId, optionGroupId, optionCode, value, sortOrder, isActive, createdAt`
 - 에러: 400 `VALIDATION_ERROR`(코드 누락·형식 위반), `OPTION_GROUP_NOT_FOUND` 404, `DUPLICATE_OPTION_VALUE` 409, `DUPLICATE_OPTION_CODE` 409(같은 그룹의 같은 코드)
@@ -168,7 +168,7 @@
 
 | 필드 | 규칙 |
 |---|---|
-| skuName | 1~200자 |
+| skuName | 1\~200자 |
 | barcode | ≤100, 다른 SKU와 겹치면 409 `DUPLICATE_BARCODE`(자기 바코드를 다시 보내는 것은 허용). 비우기는 지원하지 않음 |
 | weight | 0 이상(물류용 실측 중량, 단위는 운영 기준을 따른다) |
 | currentPurchasePrice | 0 이상 |

@@ -33,7 +33,7 @@
 
 ## POST /stores (P0)
 
-- Body: `storeName`(≤100), `address`(≤500, **시·도로 시작**, 예: `서울 강남구 테헤란로 1`), `contactName`(선택, ≤100), `contactNumber`(≤30, 필수, 전화번호 형식), `latitude`·`longitude`(선택, 쌍으로만, 위도 -90~90·경도 -180~180)
+- Body: `storeName`(≤100), `address`(≤500, **시·도로 시작**, 예: `서울 강남구 테헤란로 1`), `contactName`(선택, ≤100), `contactNumber`(≤30, 필수, 전화번호 형식), `latitude`·`longitude`(선택, 쌍으로만, 위도 -90\~90·경도 -180\~180)
 - 지점 코드는 요청에 받지 않고 서버가 `ST-{시·도 2자}-{일련번호 3자리}`(예: `ST-BS-002`)로 발급해 응답으로 준다([ADR-021](../adr/021-location-code-auto-issue.md)).
 - 201. 응답: `storeId, storeCode, storeName, address, latitude, longitude, contactName, contactNumber, isActive, createdAt, updatedAt`
 - 에러: 400(주소에서 시·도를 확인할 수 없음 포함). 등록 시 status ACTIVE. 점주 배정은 별도(`POST /stores/assign`).

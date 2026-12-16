@@ -36,7 +36,7 @@
 
 ## GET /dashboard/hq/summary
 
-- Query: `expiringWithinDays`(선택, 1~365, 기본 30), `month`(선택, `YYYY-MM`, 기본 현재 달)
+- Query: `expiringWithinDays`(선택, 1\~365, 기본 30), `month`(선택, `YYYY-MM`, 기본 현재 달)
 - 응답 `data`:
 
 ```json
@@ -111,7 +111,7 @@
 
 ## GET /dashboard/hq/trends
 
-- Query: `months`(선택, 1~12, 기본 6), `warehouseId`(선택, 창고 필터. 없는 창고는 404 `WAREHOUSE_NOT_FOUND`)
+- Query: `months`(선택, 1\~12, 기본 6), `warehouseId`(선택, 창고 필터. 없는 창고는 404 `WAREHOUSE_NOT_FOUND`)
 - 응답 `data`:
 
 ```json
@@ -138,7 +138,7 @@
 
 - Query
   - `warehouseId`: 담당 창고가 **하나**면 생략 가능(그 창고), **여럿**이면 필수(없으면 400 `VALIDATION_ERROR`). 담당 창고가 없는데 생략하면 403 `FORBIDDEN`. 담당이 아닌 창고는 존재 여부와 관계없이 403(`authorization.md`의 소속 범위 규칙).
-  - `expiringWithinDays`(선택, 1~365, 기본 30): 유통기한 임박 기준 일수.
+  - `expiringWithinDays`(선택, 1\~365, 기본 30): 유통기한 임박 기준 일수.
 - 응답 `data`:
 
 ```json

@@ -44,7 +44,7 @@
 
 ### POST /warehouses (P0)
 
-- Body: `warehouseName`(≤100), `address`(≤500, **시·도로 시작**, 예: `서울 강남구 테헤란로 1`), `contactNumber`(선택, ≤30, 전화번호 형식), `totalCapacity`(**필수**, ≥0, 소수 3자리), `latitude`·`longitude`(선택, 쌍으로만, 위도 -90~90·경도 -180~180)
+- Body: `warehouseName`(≤100), `address`(≤500, **시·도로 시작**, 예: `서울 강남구 테헤란로 1`), `contactNumber`(선택, ≤30, 전화번호 형식), `totalCapacity`(**필수**, ≥0, 소수 3자리), `latitude`·`longitude`(선택, 쌍으로만, 위도 -90\~90·경도 -180\~180)
 - 창고 코드는 요청에 받지 않고 서버가 `WH-{시·도 2자}-{일련번호 3자리}`(예: `WH-SU-001`)로 발급해 응답으로 준다([ADR-021](../adr/021-location-code-auto-issue.md)).
 - 201. 응답: `warehouseId, warehouseCode, warehouseName, address, latitude, longitude, contactNumber, totalCapacity, isActive, createdAt, updatedAt`
 - 에러: 400(수용량 누락·음수, 주소에서 시·도를 확인할 수 없음 포함). 등록 시 status ACTIVE.
