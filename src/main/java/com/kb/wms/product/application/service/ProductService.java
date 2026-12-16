@@ -14,6 +14,7 @@ import com.kb.wms.product.application.port.in.ProductUseCase;
 import com.kb.wms.product.application.port.in.query.ProductSearchCondition;
 import com.kb.wms.product.application.port.in.command.ProductRegisterCommand;
 import com.kb.wms.product.application.port.in.command.ProductUpdateCommand;
+import com.kb.wms.product.application.port.out.LowStockRefreshPort;
 import com.kb.wms.product.application.port.out.BrandRepository;
 import com.kb.wms.product.application.port.out.CategoryRepository;
 import com.kb.wms.product.application.port.in.result.ProductSpecSummary;
@@ -42,6 +43,7 @@ public class ProductService implements ProductUseCase {
     private final CategoryRepository categoryRepository;
     private final ProductSkuRepository productSkuRepository;
     private final ProductUsagePort productUsagePort;
+    private final LowStockRefreshPort lowStockRefreshPort;
     private final ProductSpecRepository productSpecRepository;
     private final CategoryOptionResolver categoryOptionResolver;
     private final OptionSelectionResolver optionSelectionResolver;
@@ -167,6 +169,7 @@ public class ProductService implements ProductUseCase {
                         .forEach(sku -> {
                             sku.deactivate();
                             productSkuRepository.save(sku);
+                            lowStockRefreshPort.refreshSku(sku.getSkuId());
                         });
             }
         }

@@ -18,6 +18,7 @@ import com.kb.wms.warehouse.application.port.in.command.WarehouseUpdateCommand;
 import com.kb.wms.warehouse.application.port.in.query.WarehouseSearchCondition;
 import com.kb.wms.warehouse.application.port.in.result.WarehouseMembershipSummary;
 import com.kb.wms.warehouse.application.port.in.result.WarehouseView;
+import com.kb.wms.warehouse.application.port.out.LowStockRefreshPort;
 import com.kb.wms.warehouse.application.port.out.StockPresencePort;
 import com.kb.wms.warehouse.application.port.out.WarehouseMemberRepository;
 import com.kb.wms.warehouse.application.port.out.WarehouseRepository;
@@ -41,6 +42,7 @@ public class WarehouseService implements WarehouseUseCase {
     private final WarehouseSectionCapacityUseCase warehouseSectionCapacityUseCase;
     private final StockPresencePort stockPresencePort;
     private final WarehouseUsagePort warehouseUsagePort;
+    private final LowStockRefreshPort lowStockRefreshPort;
     private final LocationCodeIssuer locationCodeIssuer;
 
     @Override
@@ -51,7 +53,9 @@ public class WarehouseService implements WarehouseUseCase {
                 warehouseCode, command.name(), command.address(),
                 command.contactNumber(), command.totalCapacity());
         warehouse.changeCoordinates(command.latitude(), command.longitude());
-        return warehouseRepository.save(warehouse);
+        Warehouse saved = warehouseRepository.save(warehouse);
+        lowStockRefreshPort.refreshWarehouse(saved.getWarehouseId());
+        return saved;
     }
 
     private String issueCode(RegionCode region) {

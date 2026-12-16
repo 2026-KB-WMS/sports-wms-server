@@ -38,6 +38,7 @@ import com.kb.wms.product.application.port.out.OptionGroupRepository;
 import com.kb.wms.product.application.port.out.OptionValueRepository;
 import com.kb.wms.product.application.port.out.ProductRepository;
 import com.kb.wms.product.application.port.out.ProductSkuRepository;
+import com.kb.wms.product.application.port.out.LowStockRefreshPort;
 import com.kb.wms.product.application.port.out.ProductUsagePort;
 import com.kb.wms.product.application.port.out.SkuOptionValueRepository;
 import com.kb.wms.product.application.port.out.SkuPriceHistoryRepository;
@@ -74,6 +75,9 @@ class ProductSkuServiceTest {
     private CategoryRepository categoryRepository;
     @Mock
     private ProductUsagePort productUsagePort;
+
+    @Mock
+    private LowStockRefreshPort lowStockRefreshPort;
     @Mock
     private SkuPriceHistoryRepository skuPriceHistoryRepository;
     @Mock

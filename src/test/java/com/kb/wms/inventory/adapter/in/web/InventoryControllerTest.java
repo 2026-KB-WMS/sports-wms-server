@@ -173,13 +173,50 @@ class InventoryControllerTest {
     void getLowStock_success() throws Exception {
         LowStockItem item = new LowStockItem(1L, "SKU-001", "상품A", "EA", 50L, 30L, 20L);
         when(inventoryQueryUseCase.getLowStock(eq(LowStockSearchCondition.unscoped(1L, null)), any(), any()))
-                .thenReturn(com.kb.wms.common.paging.TestPages.resultOf(List.of(item)));
+                .thenReturn(TestPages.cursorResultOf(List.of(item)));
 
         mockMvc.perform(get("/api/v1/inventory/low-stock").param("warehouseId", "1"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items[0].skuCode").value("SKU-001"))
                 .andExpect(jsonPath("$.data.items[0].shortageQuantity").value(20))
-                .andExpect(jsonPath("$.data.pageInfo.page").value(1));
+                .andExpect(jsonPath("$.data.cursorInfo.hasNext").value(false))
+                .andExpect(jsonPath("$.data.pageInfo").doesNotExist());
+
+        ArgumentCaptor<CursorCondition> captor = ArgumentCaptor.forClass(CursorCondition.class);
+        verify(inventoryQueryUseCase).getLowStock(any(), captor.capture(), any());
+        assertThat(captor.getValue().first()).isTrue();
+        assertThat(captor.getValue().size()).isEqualTo(20);
+        assertThat(captor.getValue().orders().get(0).property()).isEqualTo("ls.shortageQuantity");
+    }
+
+    @Test
+    @DisplayName("재고 부족 목록은 size·sort·cursor를 넘기고, 허용되지 않은 sort·size와 잘못된 cursor는 400을 반환한다")
+    void getLowStock_cursorPaging() throws Exception {
+        when(inventoryQueryUseCase.getLowStock(any(), any(), any()))
+                .thenReturn(new CursorResult<>(List.of(), 5, "skuCode,asc", null, null));
+        CursorCondition bySkuCode = CursorCondition.of(5, "skuCode,asc", null, InventoryController.LOW_STOCK_SORT);
+        String next = CursorResult.of(List.of("x"), List.of(List.<Object>of("SKU-009", 9L)), true, bySkuCode)
+                .nextCursor();
+
+        mockMvc.perform(get("/api/v1/inventory/low-stock").param("warehouseId", "1").param("size", "5")
+                        .param("sort", "skuCode,asc").param("cursor", next))
+                .andExpect(status().isOk());
+        ArgumentCaptor<CursorCondition> captor = ArgumentCaptor.forClass(CursorCondition.class);
+        verify(inventoryQueryUseCase).getLowStock(any(), captor.capture(), any());
+        assertThat(captor.getValue().first()).isFalse();
+        assertThat(captor.getValue().size()).isEqualTo(5);
+
+        mockMvc.perform(get("/api/v1/inventory/low-stock").param("warehouseId", "1").param("sort", "unknown,asc"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("VALIDATION_ERROR"));
+        mockMvc.perform(get("/api/v1/inventory/low-stock").param("warehouseId", "1").param("size", "101"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/v1/inventory/low-stock").param("warehouseId", "1").param("cursor", "not-a-cursor"))
+                .andExpect(status().isBadRequest());
+        // 다른 정렬로 만든 커서는 거절한다
+        mockMvc.perform(get("/api/v1/inventory/low-stock").param("warehouseId", "1")
+                        .param("sort", "skuName,asc").param("cursor", next))
+                .andExpect(status().isBadRequest());
     }
 
     @Test

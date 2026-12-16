@@ -37,8 +37,8 @@ const TARGETS = {
   'by-lot': { path: '/inventory/by-lot', cursor: true, variants: [
     ['all', {}], ['next', {}], ['warehouse', { warehouseId: 1 }], ['sku', { skuId: 'sku' }]] },
   // 창고가 필수이고 페이징된다(#397)
-  'low-stock': { path: '/inventory/low-stock', paged: true, variants: [
-    ['warehouse', { warehouseId: 1 }], ['warehouse2', { warehouseId: 2 }]] },
+  'low-stock': { path: '/inventory/low-stock', cursor: true, variants: [
+    ['warehouse', { warehouseId: 1 }], ['warehouse2', { warehouseId: 2 }], ['next', { warehouseId: 1 }]] },
   transactions: { path: '/inventory/transactions', paged: true, variants: [
     ['all', {}], ['deep', {}], ['warehouse', { warehouseId: 1 }], ['sku', { skuId: 'sku' }], ['type', { transactionType: 'INBOUND' }]] },
   orders: { path: '/orders', cursor: true, variants: [

@@ -16,7 +16,6 @@ import com.kb.wms.inventory.adapter.out.persistence.entity.InventoryLotJpaEntity
 import com.kb.wms.inventory.application.port.in.result.InventoryDetail;
 import com.kb.wms.inventory.application.port.in.result.InventoryLotView;
 import com.kb.wms.inventory.application.port.in.result.InventorySectionSummary;
-import com.kb.wms.inventory.application.port.in.result.LowStockItem;
 import com.kb.wms.inventory.domain.enums.QualityStatus;
 
 import jakarta.persistence.LockModeType;
@@ -219,53 +218,6 @@ public interface InventoryLotJpaRepository extends JpaRepository<InventoryLotJpa
             where il.inventoryLotId = :id
             """)
     Optional<InventoryDetail> findDetail(@Param("id") Long inventoryLotId);
-
-    /**
-     * SKU×창고 합계(ADR-036)의 가용 수량을 SKU별로 먼저 합산한 뒤 SKU와 left join해, 재고가 없는 SKU도 가용 0으로
-     * 포함한다. 재고 행을 매번 합산하면 40만 행에서 2초가 넘는다(#403).
-     * 창고 필터는 합산 쪽에서 적용해, 다른 창고 재고만 있는 SKU도 가용 0으로 남긴다.
-     * 정렬은 호출자가 Pageable로 준다(가용 합계 식은 {@code coalesce(a.available, 0L)}).
-     */
-    @Query(value = """
-            select new com.kb.wms.inventory.application.port.in.result.LowStockItem(
-                s.skuId, s.skuCode, s.name, s.unit, s.safetyStockQuantity, coalesce(a.available, 0L))
-            from ProductSkuJpaEntity s
-            left join (
-                select iss.skuId as skuId, sum(iss.availableQuantity) as available
-                from InventorySkuSummaryJpaEntity iss
-                where (:warehouseId is null or iss.warehouseId = :warehouseId)
-                  and (:scoped = false or iss.warehouseId in :warehouseIds)
-                group by iss.skuId
-            ) a on a.skuId = s.skuId
-            where s.status = com.kb.wms.product.domain.enums.ProductStatus.ACTIVE
-              and s.safetyStockQuantity > 0
-              and coalesce(a.available, 0L) < s.safetyStockQuantity
-              and (:keyword is null
-                   or lower(s.skuCode) like lower(concat('%', :keyword, '%'))
-                   or lower(s.name) like lower(concat('%', :keyword, '%')))
-            """,
-            countQuery = """
-            select count(s)
-            from ProductSkuJpaEntity s
-            left join (
-                select iss.skuId as skuId, sum(iss.availableQuantity) as available
-                from InventorySkuSummaryJpaEntity iss
-                where (:warehouseId is null or iss.warehouseId = :warehouseId)
-                  and (:scoped = false or iss.warehouseId in :warehouseIds)
-                group by iss.skuId
-            ) a on a.skuId = s.skuId
-            where s.status = com.kb.wms.product.domain.enums.ProductStatus.ACTIVE
-              and s.safetyStockQuantity > 0
-              and coalesce(a.available, 0L) < s.safetyStockQuantity
-              and (:keyword is null
-                   or lower(s.skuCode) like lower(concat('%', :keyword, '%'))
-                   or lower(s.name) like lower(concat('%', :keyword, '%')))
-            """)
-    Page<LowStockItem> findLowStock(@Param("warehouseId") Long warehouseId,
-                                    @Param("scoped") boolean scoped,
-                                    @Param("warehouseIds") Collection<Long> warehouseIds,
-                                    @Param("keyword") String keyword,
-                                    Pageable pageable);
 
     @Query("""
             select new com.kb.wms.inventory.application.port.in.result.InventoryLotView(
