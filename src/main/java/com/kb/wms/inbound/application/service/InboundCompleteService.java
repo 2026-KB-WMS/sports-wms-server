@@ -1,6 +1,7 @@
 package com.kb.wms.inbound.application.service;
 
 import java.time.LocalDateTime;
+import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -17,6 +18,7 @@ import com.kb.wms.inbound.application.port.in.InboundCompleteUseCase;
 import com.kb.wms.inbound.application.port.in.result.InboundCompleteResult.PurchaseOrderLineProgress;
 import com.kb.wms.inbound.application.port.in.result.InboundCompleteResult.ReflectedInventory;
 import com.kb.wms.inbound.application.port.in.result.InboundCompleteResult;
+import com.kb.wms.inbound.application.port.out.InboundMonthlySummaryRepository;
 import com.kb.wms.inbound.application.port.out.InboundRepository;
 import com.kb.wms.inbound.application.port.out.InboundStockPort.ReceivedStock;
 import com.kb.wms.inbound.application.port.out.InboundStockPort.StockQuality;
@@ -57,6 +59,7 @@ public class InboundCompleteService implements InboundCompleteUseCase {
     private final SupplierOrderRepository supplierOrderRepository;
     private final InboundStockPort inboundStockPort;
     private final StatusHistoryUseCase statusHistoryUseCase;
+    private final InboundMonthlySummaryRepository monthlySummaryRepository;
 
     @Override
     @Transactional
@@ -117,6 +120,9 @@ public class InboundCompleteService implements InboundCompleteUseCase {
         Inbound saved = inboundRepository.save(inbound);
         statusHistoryUseCase.record(InboundHistoryEntityType.INBOUND.name(), inboundId,
                 InboundStatus.INSPECTING.name(), saved.getStatus().name(), null, userId);
+        // 같은 달·창고의 입고 완료가 모두 거치는 행이라 마지막 쓰기로 둬 잠금을 짧게 쥔다(ADR-042).
+        monthlySummaryRepository.addCompleted(YearMonth.from(saved.getReceivedAt()), saved.getWarehouseId(),
+                lines.stream().mapToLong(InboundLine::getReceivedQuantity).sum());
 
         return new InboundCompleteResult(
                 saved, inventory, supplierOrder.getSupplierOrderId(), supplierOrder.getStatus(),

@@ -1,6 +1,6 @@
 # ADR-036: 전체 재고 목록은 SKU×창고 합계 테이블을 같은 트랜잭션에서 갱신해 읽는다
 
-- 상태: Accepted
+- 상태: Accepted (로트 상태별 보유 수량 컬럼 추가는 [ADR-043](043-inventory-sku-summary-lot-status.md), 2026-12-17)
 - 날짜: 2026-12-15
 
 ## 컨텍스트

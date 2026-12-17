@@ -6,6 +6,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.YearMonth;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
@@ -29,6 +30,7 @@ import com.kb.wms.inbound.adapter.out.persistence.entity.InboundLineJpaEntity;
 import com.kb.wms.inbound.adapter.out.persistence.entity.PurchaseOrderJpaEntity;
 import com.kb.wms.inbound.domain.enums.InboundStatus;
 import com.kb.wms.inbound.domain.enums.PurchaseOrderStatus;
+import com.kb.wms.inbound.application.port.out.InboundMonthlySummaryRepository;
 import com.kb.wms.inventory.adapter.out.persistence.InventoryLowStockRecorder;
 import com.kb.wms.inventory.adapter.out.persistence.InventorySkuSummaryRecorder;
 import com.kb.wms.inventory.adapter.out.persistence.entity.InventoryLotJpaEntity;
@@ -40,6 +42,7 @@ import com.kb.wms.outbound.adapter.out.persistence.entity.OutboundLineJpaEntity;
 import com.kb.wms.outbound.adapter.out.persistence.entity.StockAllocationJpaEntity;
 import com.kb.wms.outbound.domain.enums.AllocationStatus;
 import com.kb.wms.outbound.domain.enums.OutboundStatus;
+import com.kb.wms.outbound.application.port.out.OutboundMonthlySummaryRepository;
 import com.kb.wms.product.adapter.out.persistence.entity.ProductSkuJpaEntity;
 import com.kb.wms.product.domain.enums.ProductStatus;
 import com.kb.wms.storeorder.adapter.out.persistence.entity.StoreOrderJpaEntity;
@@ -67,6 +70,8 @@ class HqDashboardQueryPersistenceAdapterTest {
     @PersistenceContext private EntityManager em;
     @Autowired private InventorySkuSummaryRecorder summaryRecorder;
     @Autowired private InventoryLowStockRecorder lowStockRecorder;
+    @Autowired private InboundMonthlySummaryRepository inboundMonthlySummary;
+    @Autowired private OutboundMonthlySummaryRepository outboundMonthlySummary;
 
     private Long w1;
     private Long w2;
@@ -180,10 +185,11 @@ class HqDashboardQueryPersistenceAdapterTest {
 
         assertThat(repository.findOutboundCompleted(OCT, null)).isEqualTo(new FlowCount(2L, 55L));
         assertThat(repository.findOutboundCompleted(YearMonth.of(2026, 9), null)).isEqualTo(new FlowCount(1L, 25L));
-        // PICKING은 할당 수량(30), SHIPPED는 출고 수량(12)
-        assertThat(repository.findOutboundInProgress(null)).isEqualTo(new FlowCount(2L, 42L));
         assertThat(repository.findOutboundCompleted(OCT, w2)).isEqualTo(new FlowCount(1L, 15L));
-        assertThat(repository.findOutboundInProgress(w1)).isEqualTo(new FlowCount(1L, 30L));
+        // 진행중은 창고별: PICKING은 할당 수량(w1 30), SHIPPED는 출고 수량(w2 12). READY·취소는 빠진다
+        assertThat(repository.findOutboundInProgressByWarehouse())
+                .containsEntry(w1, new FlowCount(1L, 30L))
+                .containsEntry(w2, new FlowCount(1L, 12L));
     }
 
     @Test
@@ -208,7 +214,8 @@ class HqDashboardQueryPersistenceAdapterTest {
         seedOutbounds();
 
         // 다른 테스트가 커밋해 둔 창고가 섞일 수 있어 이 테스트가 만든 창고만 본다
-        List<WarehouseDashboardRow> rows = repository.findWarehouseRows(OCT).stream()
+        List<WarehouseDashboardRow> rows = repository.findWarehouseRows(OCT, repository.findOutboundInProgressByWarehouse())
+                .stream()
                 .filter(row -> List.of(w1, w2, w3Inactive).contains(row.warehouseId()))
                 .toList();
 
@@ -306,7 +313,7 @@ class HqDashboardQueryPersistenceAdapterTest {
         LotJpaEntity lot = em.find(LotJpaEntity.class, lotId);
         Long warehouseId = em.find(WarehouseSectionJpaEntity.class, sectionId).getWarehouseId();
         summaryRecorder.add(lot.getSkuId(), warehouseId, sectionId, InventorySkuSummaryRecorder.contribution(
-                onHand, allocated, quality, lot.getStatus() == LotStatus.AVAILABLE), true);
+                onHand, allocated, quality, lot.getStatus()), true);
     }
 
     private void flush() {
@@ -385,6 +392,11 @@ class HqDashboardQueryPersistenceAdapterTest {
                     .receivedUnitPrice(BigDecimal.TEN).lineAmount(BigDecimal.TEN.multiply(BigDecimal.valueOf(quantity)))
                     .receivedAt(LocalDateTime.of(2026, 9, 1, 9, 0)).receivedBy(1L).build());
         }
+        // 입고 완료 서비스가 하는 것처럼 월×창고 합계에 더한다(ADR-042)
+        if (status == InboundStatus.COMPLETED) {
+            inboundMonthlySummary.addCompleted(YearMonth.from(receivedAt), warehouseId,
+                    Arrays.stream(lineQuantities).mapToLong(Long::longValue).sum());
+        }
     }
 
     /** 지점 발주(ASSIGNED) 한 건에 항목·할당·출고 한 줄을 만든다. 발주 요청 시각은 8월이라 월 통계에 섞이지 않는다. */
@@ -409,5 +421,9 @@ class HqDashboardQueryPersistenceAdapterTest {
         em.persist(OutboundLineJpaEntity.builder()
                 .outboundId(outbound.getOutboundId()).allocationId(allocation.getAllocationId())
                 .shippedQuantity(shippedQuantity).build());
+        // 배송 완료 서비스가 하는 것처럼 월×창고 합계에 더한다(ADR-042)
+        if (status == OutboundStatus.DELIVERED) {
+            outboundMonthlySummary.addCompleted(YearMonth.from(deliveredAt), warehouseId, shippedQuantity);
+        }
     }
 }

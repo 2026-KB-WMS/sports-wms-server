@@ -13,6 +13,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
+import java.time.YearMonth;
 import java.util.List;
 import java.util.Optional;
 
@@ -30,6 +31,7 @@ import com.kb.wms.common.exception.ErrorCode;
 import com.kb.wms.common.security.AuthenticatedUser;
 import com.kb.wms.common.security.UserRole;
 import com.kb.wms.inbound.application.port.in.result.InboundCompleteResult;
+import com.kb.wms.inbound.application.port.out.InboundMonthlySummaryRepository;
 import com.kb.wms.inbound.application.port.out.InboundRepository;
 import com.kb.wms.inbound.application.port.out.InboundStockPort.ReceivedStock;
 import com.kb.wms.inbound.application.port.out.InboundStockPort.StockQuality;
@@ -74,6 +76,9 @@ class InboundCompleteServiceTest {
 
     @Mock
     private StatusHistoryUseCase statusHistoryUseCase;
+
+    @Mock
+    private InboundMonthlySummaryRepository monthlySummaryRepository;
 
     @InjectMocks
     private InboundCompleteService inboundCompleteService;
@@ -205,6 +210,9 @@ class InboundCompleteServiceTest {
         assertThat(result.purchaseOrderId()).isEqualTo(4L);
         assertThat(result.purchaseOrderStatus()).isEqualTo(PurchaseOrderStatus.CONFIRMED);
         verify(purchaseOrderRepository, never()).save(any(PurchaseOrder.class));
+        // 완료 달의 창고 합계에 입고 수량(합격 58 + 불량 2)을 더한다
+        verify(monthlySummaryRepository).addCompleted(
+                YearMonth.from(result.inbound().getReceivedAt()), 1L, 60L);
     }
 
     @Test
