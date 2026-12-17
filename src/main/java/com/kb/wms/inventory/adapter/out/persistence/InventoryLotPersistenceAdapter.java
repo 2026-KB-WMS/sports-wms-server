@@ -28,7 +28,7 @@ public class InventoryLotPersistenceAdapter implements InventoryLotRepository {
     private final LotWarehouseJpaRepository lotWarehouseJpaRepository;
 
     /**
-     * 저장 전후 수량 차이를 SKU×창고 합계에 더한다(ADR-036).
+     * 저장 전후 수량 차이를 SKU×창고 합계(ADR-036)와 구역×SKU 합계(ADR-041)에 더한다.
      * 이전 값과 로트 상태는 영속성 컨텍스트의 엔티티에서 읽는다. 서비스가 로트와 재고 행을 잠금 조회로 읽어 두므로
      * 최신 커밋 값이다(ADR-006: 재고 행을 바꾸는 경로는 로트를 먼저 잠근다).
      * 새 행에는 정렬용 로트 유통기한을 함께 저장한다(ADR-037).
@@ -51,7 +51,7 @@ public class InventoryLotPersistenceAdapter implements InventoryLotRepository {
                 .minus(InventorySkuSummaryRecorder
                         .contribution(beforeOnHand, beforeAllocated, saved.getQualityStatus(), lotAvailable));
         Long warehouseId = inventoryLotJpaRepository.findWarehouseIdBySectionId(saved.getSectionId()).orElseThrow();
-        summaryRecorder.add(lot.getSkuId(), warehouseId, delta, current == null);
+        summaryRecorder.add(lot.getSkuId(), warehouseId, saved.getSectionId(), delta, current == null);
         // 창고×로트 소속(ADR-038)은 그 창고에 이 로트의 재고 행이 처음 생길 때 넣는다. 재고 행을 만드는 입고는
         // 로트를 잠근 뒤 저장하므로(ADR-006) 같은 로트·창고 소속을 동시에 넣지 않는다.
         if (current == null && !lotWarehouseJpaRepository.existsByWarehouseIdAndLotId(warehouseId, lot.getLotId())) {

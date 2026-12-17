@@ -40,7 +40,7 @@ import com.kb.wms.warehouse.adapter.out.persistence.repository.WarehouseSectionJ
 import com.kb.wms.warehouse.domain.enums.WarehouseStatus;
 
 /**
- * SKU×창고 합계(ADR-036)가 재고 행을 직접 합산한 값과 항상 같은지 검증한다.
+ * SKU×창고 합계(ADR-036)와 구역×SKU 합계(ADR-041)가 재고 행을 직접 합산한 값과 항상 같은지 검증한다.
  * 합계는 커밋 직전에 반영되므로 테스트 메서드에 트랜잭션을 걸지 않고, 만든 행은 {@code @AfterEach}에서 지운다.
  */
 @SpringBootTest
@@ -89,6 +89,7 @@ class InventorySkuSummaryConsistencyTest {
                 + "(select inventory_lot_id from inventory_lot where lot_id in (?, ?))", lotA, lotB);
         jdbcTemplate.update("delete from inventory_lot where lot_id in (?, ?)", lotA, lotB);
         jdbcTemplate.update("delete from inventory_sku_summary where sku_id = ?", skuId);
+        jdbcTemplate.update("delete from inventory_section_summary where sku_id = ?", skuId);
         jdbcTemplate.update("delete from lot_warehouse where lot_id in (?, ?)", lotA, lotB);
         jdbcTemplate.update("delete from status_history where entity_type = 'LOT' and entity_id in (?, ?)", lotA, lotB);
         jdbcTemplate.update("delete from lot where lot_id in (?, ?)", lotA, lotB);
@@ -98,7 +99,7 @@ class InventorySkuSummaryConsistencyTest {
     }
 
     @Test
-    @DisplayName("입고·할당·해제·피킹·조정·로트 격리와 해제를 거쳐도 합계는 재고 행을 합산한 값과 같다")
+    @DisplayName("입고·할당·해제·피킹·조정·로트 격리와 해제를 거쳐도 SKU×창고·구역 합계는 재고 행을 합산한 값과 같다")
     void summaryMatchesInventoryRows() {
         List<StockLotView> received = stockUseCase.receive(List.of(
                 new StockReceiveCommand(sectionR1, lotA, "AVAILABLE", 100, 1L, USER),
@@ -151,6 +152,32 @@ class InventorySkuSummaryConsistencyTest {
                     fromRows.put(rs.getLong(1), List.of(rs.getLong(2), rs.getLong(3), rs.getLong(4), rs.getLong(5)));
                 }, skuId);
         assertThat(summary()).isEqualTo(fromRows);
+
+        Map<Long, List<Long>> sectionFromRows = new TreeMap<>();
+        jdbcTemplate.query("""
+                select il.section_id,
+                       sum(il.on_hand_quantity),
+                       sum(case when il.quality_status = 'AVAILABLE' and l.status = 'AVAILABLE'
+                                then il.on_hand_quantity - il.allocated_quantity else 0 end),
+                       sum(il.allocated_quantity),
+                       sum(case when il.quality_status = 'DEFECTIVE' then il.on_hand_quantity else 0 end)
+                from inventory_lot il
+                join lot l on l.lot_id = il.lot_id
+                where l.sku_id = ?
+                group by il.section_id""",
+                rs -> {
+                    sectionFromRows.put(rs.getLong(1),
+                            List.of(rs.getLong(2), rs.getLong(3), rs.getLong(4), rs.getLong(5)));
+                }, skuId);
+        Map<Long, List<Long>> sectionSummary = new TreeMap<>();
+        jdbcTemplate.query("""
+                select section_id, total_quantity, available_quantity, allocated_quantity, defective_quantity
+                from inventory_section_summary where sku_id = ?""",
+                rs -> {
+                    sectionSummary.put(rs.getLong(1),
+                            List.of(rs.getLong(2), rs.getLong(3), rs.getLong(4), rs.getLong(5)));
+                }, skuId);
+        assertThat(sectionSummary).isEqualTo(sectionFromRows);
     }
 
     /** 창고별 [총, 가용, 할당, 불량] */

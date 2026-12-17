@@ -136,22 +136,15 @@ public class InventoryQueryPersistenceAdapter implements InventoryQueryRepositor
         if (sectionId == null) {
             throw new IllegalArgumentException("구역별 재고는 구역 하나로 좁혀 조회한다(sectionId 필수)");
         }
-        // 구역이 하나라 한 SKU가 한 행이다. 1단계는 SKU ID를 정렬순으로 고르고, 2단계는 그 SKU의 구역 합계만 읽는다.
+        // 구역이 하나라 한 SKU가 한 행이다. 구역×SKU 합계(ADR-041)에서 보유가 있는 행만 정렬순으로 골라 SKU ID를 정하고,
+        // 2단계는 그 SKU의 합계 행만 읽는다. 재고 행을 합산하지 않으므로 수량 정렬도 컬럼 정렬이다.
         String keyword = keyword(condition.keyword());
         String properties = String.join(" ", cursor.orders().stream().map(SortOrder::property).toList());
-        boolean byQuantity = properties.contains("sum(");
         Map<String, Object> params = new HashMap<>();
         params.put("sectionId", sectionId);
-        StringBuilder jpql = new StringBuilder();
-        if (byQuantity) {
-            // 수량 합계 정렬: 구역의 재고 행을 SKU별로 묶어 정렬한다. 합계는 묶은 뒤에 나오므로 커서 조건은 having에 붙는다.
-            jpql.append("from InventoryLotJpaEntity il join LotJpaEntity l on l.lotId = il.lotId"
-                    + " join ProductSkuJpaEntity s on s.skuId = l.skuId"
-                    + " join WarehouseSectionJpaEntity ws on ws.sectionId = il.sectionId");
-        } else {
-            // SKU·창고·구역 컬럼 정렬: 구역에 재고가 있는 SKU를 SKU 순서로 고른다(구역 전체를 합산하지 않는다).
-            jpql.append("from ProductSkuJpaEntity s join WarehouseSectionJpaEntity ws on ws.sectionId = :sectionId");
-        }
+        StringBuilder jpql = new StringBuilder("from InventorySectionSummaryJpaEntity x"
+                + " join ProductSkuJpaEntity s on s.skuId = x.skuId"
+                + " join WarehouseSectionJpaEntity ws on ws.sectionId = x.sectionId");
         if (properties.contains("w.")) {
             jpql.append(" join WarehouseJpaEntity w on w.warehouseId = ws.warehouseId");
         }
@@ -159,12 +152,7 @@ public class InventoryQueryPersistenceAdapter implements InventoryQueryRepositor
             jpql.append(" join ProductJpaEntity p on p.productId = s.productId"
                     + " join CategoryJpaEntity c on c.categoryId = p.categoryId");
         }
-        if (byQuantity) {
-            jpql.append(" where il.onHandQuantity > 0 and il.sectionId = :sectionId");
-        } else {
-            jpql.append(" where exists (select 1 from InventoryLotJpaEntity il join LotJpaEntity l on l.lotId = il.lotId"
-                    + " where il.sectionId = :sectionId and l.skuId = s.skuId and il.onHandQuantity > 0)");
-        }
+        jpql.append(" where x.sectionId = :sectionId and x.totalQuantity > 0");
         if (condition.warehouseId() != null) {
             jpql.append(" and ws.warehouseId = :warehouseId");
             params.put("warehouseId", condition.warehouseId());
@@ -185,9 +173,6 @@ public class InventoryQueryPersistenceAdapter implements InventoryQueryRepositor
             jpql.append(" and (lower(s.skuCode) like lower(concat('%', :keyword, '%'))"
                     + " or lower(s.name) like lower(concat('%', :keyword, '%')))");
             params.put("keyword", keyword);
-        }
-        if (byQuantity) {
-            jpql.append(" group by s.skuId, ws.sectionId having 1 = 1");
         }
         return KeysetPager.page(entityManager, "s.skuId", jpql.toString(), params, cursor,
                 ids -> inventoryLotJpaRepository.findSectionSummariesBySkuIds(sectionId, ids),

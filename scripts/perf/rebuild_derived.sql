@@ -9,6 +9,7 @@
 --   - inventory_sku_summary  SKU×창고 재고 합계 (ADR-036)
 --   - lot_warehouse          창고×로트 소속 (ADR-038)
 --   - inventory_low_stock    재고 부족 (창고, SKU) (ADR-040). 합계 다음에 만든다
+--   - inventory_section_summary  구역×SKU 재고 합계 (ADR-041)
 -- 적재 SQL이 직접 채우는 것: 배정의 창고(ADR-039, bulk_load_medium_orders.sql).
 -- 유통기한 정렬 컬럼(inventory_lot.lot_expiry_sort_date, lot.expiry_sort_date, ADR-037)은 적재 로트에 유통기한이 없어 기본값(9999-12-31)이 맞으므로 건드리지 않는다.
 -- 앱이 이 DB에 붙어 있어도 되지만, 실행 중에는 요청을 보내지 않는다.
@@ -57,6 +58,22 @@ WHERE s.`status` = 'ACTIVE'
   AND s.`safety_stock_quantity` > 0
   AND COALESCE(iss.`available_quantity`, 0) < s.`safety_stock_quantity`;
 
+-- 4. 구역×SKU 재고 합계. 수량 기준은 1번과 같다
+TRUNCATE TABLE `inventory_section_summary`;
+INSERT INTO `inventory_section_summary`
+  (`section_id`, `sku_id`, `total_quantity`, `available_quantity`, `allocated_quantity`, `defective_quantity`)
+SELECT il.`section_id`, l.`sku_id`,
+       SUM(il.`on_hand_quantity`),
+       SUM(CASE WHEN il.`quality_status` = 'AVAILABLE' AND l.`status` = 'AVAILABLE'
+                THEN il.`on_hand_quantity` - il.`allocated_quantity` ELSE 0 END),
+       SUM(il.`allocated_quantity`),
+       SUM(CASE WHEN il.`quality_status` = 'DEFECTIVE' THEN il.`on_hand_quantity` ELSE 0 END)
+FROM `inventory_lot` il
+JOIN `lot` l ON l.`lot_id` = il.`lot_id`
+GROUP BY il.`section_id`, l.`sku_id`
+ORDER BY il.`section_id`, l.`sku_id`;
+
 SELECT (SELECT COUNT(*) FROM `inventory_sku_summary`) AS sku_summary_rows,
        (SELECT COUNT(*) FROM `lot_warehouse`) AS lot_warehouse_rows,
-       (SELECT COUNT(*) FROM `inventory_low_stock`) AS low_stock_rows;
+       (SELECT COUNT(*) FROM `inventory_low_stock`) AS low_stock_rows,
+       (SELECT COUNT(*) FROM `inventory_section_summary`) AS section_summary_rows;

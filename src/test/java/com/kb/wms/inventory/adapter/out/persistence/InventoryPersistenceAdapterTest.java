@@ -694,6 +694,8 @@ class InventoryPersistenceAdapterTest {
         inventoryLotRepository.save(InventoryLot.open(
                 sectionR1, lot(shoesSku, "LOT-X0", null), QualityStatus.AVAILABLE));  // 보유 0은 제외
         inventory(sectionR1, lot(shoesSku, "LOT-X3", null), QualityStatus.AVAILABLE, 5L, 0L);
+        // 구역 합계(ADR-041)는 커밋 직전에 반영되므로 롤백되는 테스트 트랜잭션에서는 직접 반영한다.
+        summaryRecorder.applyPending();
         entityManager.flush();
         entityManager.clear();
 
@@ -743,7 +745,7 @@ class InventoryPersistenceAdapterTest {
 
         // 합계 수량 정렬: R1에서 라켓(40) → 러닝화(5)
         CursorCondition byTotal = TestPages.firstCursor(
-                TestPages.order("sum(il.onHandQuantity)", SortDirection.DESC),
+                TestPages.order("x.totalQuantity", SortDirection.DESC),
                 TestPages.order("ws.sectionId", SortDirection.ASC), TestPages.order("s.skuId", SortDirection.ASC));
         InventorySectionSearchCondition inR1 = new InventorySectionSearchCondition(
                 null, sectionR1, null, null, null, List.of(warehouse1));

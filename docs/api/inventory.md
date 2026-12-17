@@ -66,6 +66,7 @@
 - 응답 항목: `warehouseId, warehouseName, sectionId, sectionCode, sectionName, skuId, skuCode, skuName, unit, categoryId, categoryName, totalQuantity, availableQuantity, allocatedQuantity, defectiveQuantity`
 - 집계: 구역과 SKU 조합마다 한 행. 수량 기준은 `GET /inventory`와 같다(`totalQuantity`=보유 합, `allocatedQuantity`=할당 합, `defectiveQuantity`=DEFECTIVE 보유 합, `availableQuantity`=AVAILABLE 재고의 (보유−할당) 합). 보유 0 행은 제외한다.
 - `categoryId`는 SKU 상품의 카테고리와 정확히 일치하는 행만 걸러낸다(하위 카테고리 미포함).
+- 구역×SKU 합계 테이블(ADR-041)을 읽는다. 재고 변경과 같은 트랜잭션에서 맞추므로 결과는 재고 행을 직접 합산한 값과 같다.
 - 행을 눌러 로트별로 볼 때는 `GET /inventory/by-lot?warehouseId&sectionId&skuId`를 쓴다.
 - 에러: 400(`warehouseId`·`sectionId` 누락, `size` 범위, 허용되지 않은 `sort` 포함, 읽을 수 없거나 다른 `sort`로 만든 `cursor`), 404(존재하지 않는 `warehouseId`/`sectionId`/`categoryId`/`skuId` 필터), 403(비담당 창고·구역)
 
