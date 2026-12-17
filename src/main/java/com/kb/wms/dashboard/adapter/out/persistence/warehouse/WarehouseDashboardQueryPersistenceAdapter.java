@@ -3,7 +3,6 @@ package com.kb.wms.dashboard.adapter.out.persistence.warehouse;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -30,8 +29,6 @@ public class WarehouseDashboardQueryPersistenceAdapter implements WarehouseDashb
     private static final String INBOUND_STATUS = "com.kb.wms.inbound.domain.enums.InboundStatus.";
     private static final String OUTBOUND_STATUS = "com.kb.wms.outbound.domain.enums.OutboundStatus.";
     private static final String LOT_STATUS = "com.kb.wms.inventory.domain.enums.LotStatus.";
-    private static final String QUALITY_STATUS = "com.kb.wms.inventory.domain.enums.QualityStatus.";
-    private static final String PRODUCT_STATUS = "com.kb.wms.product.domain.enums.ProductStatus.";
     private static final String WAREHOUSE_STATUS = "com.kb.wms.warehouse.domain.enums.WarehouseStatus.";
 
     @PersistenceContext
@@ -83,7 +80,10 @@ public class WarehouseDashboardQueryPersistenceAdapter implements WarehouseDashb
     @Override
     public WarehouseInventoryAlerts findInventoryAlerts(Long warehouseId, LocalDate expiringOnOrBefore,
                                                         int lowStockLimit) {
-        List<LowStockSku> lowStock = findLowStockSkus(warehouseId);
+        Long lowStockCount = entityManager.createQuery(
+                "select count(ls) from InventoryLowStockJpaEntity ls where ls.warehouseId = :warehouseId", Long.class)
+                .setParameter("warehouseId", warehouseId)
+                .getSingleResult();
         Long expiringLotCount = entityManager.createQuery("""
                 select count(l) from LotJpaEntity l
                 where l.status = %s
@@ -95,44 +95,29 @@ public class WarehouseDashboardQueryPersistenceAdapter implements WarehouseDashb
                 .setParameter("limit", expiringOnOrBefore)
                 .setParameter("warehouseId", warehouseId)
                 .getSingleResult();
-        return new WarehouseInventoryAlerts(
-                (long) lowStock.size(), lowStock.stream().limit(lowStockLimit).toList(), expiringLotCount);
+        return new WarehouseInventoryAlerts(lowStockCount, findLowStockSkus(warehouseId, lowStockLimit),
+                expiringLotCount);
     }
 
     /**
-     * 이 창고에서 가용 재고가 안전 재고 미만인 SKU를 부족 폭이 큰 순서로 돌려준다(같으면 SKU ID 오름차순).
-     * GET /inventory/low-stock과 같은 조건(활성 SKU, 안전 재고 &gt; 0, 가용 = 품질·로트 상태가 모두 AVAILABLE인
-     * 행의 on_hand - allocated)이며 이 창고에 재고가 전혀 없는 SKU도 가용 0으로 센다.
+     * 이 창고에서 가용 재고가 안전 재고 미만인 SKU를 부족 폭이 큰 순서로 {@code limit}개 돌려준다(같으면 SKU ID 오름차순).
+     * 재고 부족 테이블(ADR-040)을 읽으므로 GET /inventory/low-stock과 조건이 같고, 재고가 없는 SKU도 가용 0으로 들어 있다.
      */
-    private List<LowStockSku> findLowStockSkus(Long warehouseId) {
-        Map<Long, Long> availableBySku = new HashMap<>();
-        for (Object[] row : entityManager.createQuery("""
-                select l.skuId, coalesce(sum(il.onHandQuantity - il.allocatedQuantity), 0L)
-                from InventoryLotJpaEntity il
-                join LotJpaEntity l on l.lotId = il.lotId
-                join WarehouseSectionJpaEntity ws on ws.sectionId = il.sectionId
-                where ws.warehouseId = :warehouseId and il.qualityStatus = %s and l.status = %s
-                group by l.skuId
-                """.formatted(QUALITY_STATUS + "AVAILABLE", LOT_STATUS + "AVAILABLE"), Object[].class)
-                .setParameter("warehouseId", warehouseId)
-                .getResultList()) {
-            availableBySku.put(longOf(row[0]), longOf(row[1]));
-        }
+    private List<LowStockSku> findLowStockSkus(Long warehouseId, int limit) {
         List<LowStockSku> lowStock = new ArrayList<>();
-        for (Object[] row : entityManager.createQuery(
-                "select s.skuId, s.skuCode, s.name, s.safetyStockQuantity from ProductSkuJpaEntity s"
-                        + " where s.status = " + PRODUCT_STATUS + "ACTIVE and s.safetyStockQuantity > 0",
-                Object[].class).getResultList()) {
-            Long skuId = longOf(row[0]);
-            long safety = longOf(row[3]);
-            long available = availableBySku.getOrDefault(skuId, 0L);
-            if (available < safety) {
-                lowStock.add(new LowStockSku(skuId, (String) row[1], (String) row[2], available, safety));
-            }
+        for (Object[] row : entityManager.createQuery("""
+                select ls.skuId, s.skuCode, s.name, ls.availableQuantity, s.safetyStockQuantity
+                from InventoryLowStockJpaEntity ls
+                join ProductSkuJpaEntity s on s.skuId = ls.skuId
+                where ls.warehouseId = :warehouseId
+                order by ls.shortageQuantity desc, ls.skuId asc
+                """, Object[].class)
+                .setParameter("warehouseId", warehouseId)
+                .setMaxResults(limit)
+                .getResultList()) {
+            lowStock.add(new LowStockSku(longOf(row[0]), (String) row[1], (String) row[2], longOf(row[3]),
+                    longOf(row[4])));
         }
-        lowStock.sort(Comparator
-                .comparingLong((LowStockSku sku) -> sku.safetyStockQuantity() - sku.availableQuantity()).reversed()
-                .thenComparing(LowStockSku::skuId));
         return lowStock;
     }
 

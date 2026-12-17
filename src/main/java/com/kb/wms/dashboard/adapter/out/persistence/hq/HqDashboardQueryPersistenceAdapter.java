@@ -106,7 +106,7 @@ public class HqDashboardQueryPersistenceAdapter implements HqDashboardQueryRepos
                 .setParameter("limit", expiringOnOrBefore)
                 .getSingleResult();
         return new InventoryTotals(totalQuantity, quarantinedQuantity, disposedQuantity, expiredQuantity,
-                defectiveQuantity, activeSkuCount, loadLowStockBasis().lowStockSkuCount(), expiringLotCount);
+                defectiveQuantity, activeSkuCount, countLowStockSkusAcrossWarehouses(), expiringLotCount);
     }
 
     private Long onHandSum(String condition) {
@@ -190,13 +190,13 @@ public class HqDashboardQueryPersistenceAdapter implements HqDashboardQueryRepos
                 + " and o.deliveredAt >= :from and o.deliveredAt < :to) or o.status in (" + OUTBOUND_IN_PROGRESS + ")"
                 + " group by so.warehouseId, o.status", month);
 
-        LowStockBasis lowStock = loadLowStockBasis();
+        Map<Long, Long> lowStockByWarehouse = countLowStockSkusByWarehouse();
         List<WarehouseDashboardRow> result = new ArrayList<>();
         for (Object[] row : warehouses) {
             Long warehouseId = longOf(row[0]);
             result.add(new WarehouseDashboardRow(warehouseId, (String) row[1],
                     inventoryByWarehouse.getOrDefault(warehouseId, 0L),
-                    lowStock.lowStockSkuCount(warehouseId),
+                    lowStockByWarehouse.getOrDefault(warehouseId, 0L),
                     toQuantity(inbound.get(warehouseId)),
                     toQuantity(outbound.get(warehouseId))));
         }
@@ -291,54 +291,32 @@ public class HqDashboardQueryPersistenceAdapter implements HqDashboardQueryRepos
     }
 
     /**
-     * 안전 재고 미만 SKU를 센다. GET /inventory/low-stock과 같은 조건(활성 SKU, 안전 재고 &gt; 0,
-     * 가용 = 품질·로트 상태가 모두 AVAILABLE인 행의 on_hand - allocated, 가용 &lt; 안전 재고)이며
-     * 재고가 전혀 없는 SKU도 가용 0으로 센다. SKU와 창고의 모든 조합을 JPQL로 만들기 어려워 두 쿼리의
-     * 결과를 메모리에서 맞춘다.
+     * 전 창고 합산 가용 재고가 안전 재고 미만인 SKU 수. 재고 부족 테이블(ADR-040)만 읽는다.
+     * 가용은 음수가 아니므로 합산이 안전 재고 미만이면 모든 창고에서도 미만이다. 그래서 대상은 모든 창고에 부족 행이 있는
+     * SKU뿐이고, 그중 부족 행의 가용 합이 안전 재고 미만인 것만 센다. 부족 테이블은 상태와 무관하게 모든 창고를 대상으로
+     * 만들어지므로 창고 수도 상태 없이 센다.
      */
-    private LowStockBasis loadLowStockBasis() {
-        Map<Long, Long> safety = new HashMap<>();
-        for (Object[] row : entityManager.createQuery(
-                "select s.skuId, s.safetyStockQuantity from ProductSkuJpaEntity s where s.status = "
-                        + PRODUCT_STATUS + "ACTIVE and s.safetyStockQuantity > 0", Object[].class)
-                .getResultList()) {
-            safety.put(longOf(row[0]), longOf(row[1]));
-        }
-        Map<Long, Map<Long, Long>> availableByWarehouse = new HashMap<>();
-        for (Object[] row : entityManager.createQuery("""
-                select ws.warehouseId, l.skuId, coalesce(sum(il.onHandQuantity - il.allocatedQuantity), 0L)
-                from InventoryLotJpaEntity il
-                join LotJpaEntity l on l.lotId = il.lotId
-                join WarehouseSectionJpaEntity ws on ws.sectionId = il.sectionId
-                where il.qualityStatus = %s and l.status = %s
-                group by ws.warehouseId, l.skuId
-                """.formatted(QUALITY_STATUS + "AVAILABLE", LOT_STATUS + "AVAILABLE"), Object[].class)
-                .getResultList()) {
-            availableByWarehouse.computeIfAbsent(longOf(row[0]), k -> new HashMap<>())
-                    .put(longOf(row[1]), longOf(row[2]));
-        }
-        return new LowStockBasis(safety, availableByWarehouse);
+    private Long countLowStockSkusAcrossWarehouses() {
+        return (long) entityManager.createQuery("""
+                select ls.skuId from InventoryLowStockJpaEntity ls
+                join ProductSkuJpaEntity s on s.skuId = ls.skuId
+                group by ls.skuId, s.safetyStockQuantity
+                having count(ls) = (select count(w) from WarehouseJpaEntity w)
+                   and sum(ls.availableQuantity) < s.safetyStockQuantity
+                """, Long.class)
+                .getResultList()
+                .size();
     }
 
-    private record LowStockBasis(Map<Long, Long> safetyBySku, Map<Long, Map<Long, Long>> availableByWarehouse) {
-
-        /** 전 창고 합산 가용 재고가 안전 재고 미만인 SKU 수. */
-        long lowStockSkuCount() {
-            Map<Long, Long> totalBySku = new HashMap<>();
-            availableByWarehouse.values().forEach(skus -> skus.forEach((skuId, available) ->
-                    totalBySku.merge(skuId, available, Long::sum)));
-            return safetyBySku.entrySet().stream()
-                    .filter(e -> totalBySku.getOrDefault(e.getKey(), 0L) < e.getValue())
-                    .count();
+    /** 창고별로 가용 재고가 안전 재고 미만인 SKU 수(창고 필터를 준 low-stock 조회와 같다). */
+    private Map<Long, Long> countLowStockSkusByWarehouse() {
+        Map<Long, Long> byWarehouse = new HashMap<>();
+        for (Object[] row : entityManager.createQuery(
+                "select ls.warehouseId, count(ls) from InventoryLowStockJpaEntity ls group by ls.warehouseId",
+                Object[].class).getResultList()) {
+            byWarehouse.put(longOf(row[0]), longOf(row[1]));
         }
-
-        /** 한 창고의 가용 재고가 안전 재고 미만인 SKU 수(창고 필터를 준 low-stock 조회와 같다). */
-        long lowStockSkuCount(Long warehouseId) {
-            Map<Long, Long> available = availableByWarehouse.getOrDefault(warehouseId, Map.of());
-            return safetyBySku.entrySet().stream()
-                    .filter(e -> available.getOrDefault(e.getKey(), 0L) < e.getValue())
-                    .count();
-        }
+        return byWarehouse;
     }
 
     private static String warehouseFilter(String column, Long warehouseId) {

@@ -30,6 +30,7 @@
 | S1 단건 조회 측정 결과 (k6, 소규모 데이터 기준선) | **레포** | [`performance/s1-results.md`](performance/s1-results.md) | 2026-12-14 작성(#386). 실행은 `scripts/perf/k6/s1_single_get.js` |
 | 목록 조회가 규모에서 느려지는 문제 (원인·개선 후보) | **레포** | [`performance/list-query-scale.md`](performance/list-query-scale.md) | 2026-12-14 작성(#388). 중규모에서 `/inventory/by-lot` 1페이지 2.5s |
 | S2 목록 조회 측정 결과 (k6, 중규모) | **레포** | [`performance/s2-results.md`](performance/s2-results.md) | 2026-12-14 작성(#390). 실행은 `scripts/perf/k6/s2_list.js`. 판정은 불합격, 원인 분석 전 |
+| S9 대시보드 집계 측정 결과 (k6, 중규모, #404 전후) | **레포** | [`performance/s9-results.md`](performance/s9-results.md) | 2026-12-17 작성(#404). 실행은 `scripts/perf/k6/s9_dashboard.js`. 판정은 불합격, 창고 요약만 개선 |
 | ERD 데이터 사전 / ERD 개요 | Notion | WMS 문서 관리 | 도메인 구현 시 이전 검토. 컬럼 정의는 Flyway SQL이 실제 기준 |
 | 기능 명세, 유스케이스, 사용자별 요구사항, 비기능 명세, 프로젝트 개요, 화면 설계 | Notion | WMS 문서 관리 | 이전 계획 없음 (기획 문서) |
 | 개발 일정, [보류] 항목 | Notion | WMS 개발 일정 DB | 진행 관리용, 이전하지 않음 |
@@ -48,6 +49,6 @@ docs/
 ├── adr/               # 기술 결정 기록
 ├── api/               # 공통 규칙 + (이전된) 도메인별 API 명세
 ├── domain/            # 상태 전이, 권한, 부수 효과
-├── performance/       # N+1 개선 기록, 동시성 제어(락) 현황, S4 MySQL 결과, S1 측정 결과, 목록 조회 규모 문제
+├── performance/       # N+1 개선 기록, 동시성 제어(락) 현황, S4 MySQL 결과, S1·S2·S9 측정 결과, 목록 조회 규모 문제
 └── scenario/          # e2e 시나리오(검증 흐름·시드 데이터)
 ```
