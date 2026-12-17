@@ -23,6 +23,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.kb.wms.inbound.adapter.out.persistence.entity.InboundJpaEntity;
 import com.kb.wms.inbound.domain.enums.InboundStatus;
+import com.kb.wms.inventory.adapter.out.persistence.InventoryLowStockRecorder;
+import com.kb.wms.inventory.adapter.out.persistence.InventorySkuSummaryRecorder;
 import com.kb.wms.inventory.adapter.out.persistence.entity.InventoryLotJpaEntity;
 import com.kb.wms.inventory.adapter.out.persistence.entity.LotJpaEntity;
 import com.kb.wms.inventory.domain.enums.LotStatus;
@@ -57,6 +59,8 @@ class WarehouseDashboardApiIntegrationTest {
 
     @Autowired private MockMvc mockMvc;
     @PersistenceContext private EntityManager em;
+    @Autowired private InventorySkuSummaryRecorder summaryRecorder;
+    @Autowired private InventoryLowStockRecorder lowStockRecorder;
 
     private Long w1;
     private Long w2;
@@ -98,6 +102,9 @@ class WarehouseDashboardApiIntegrationTest {
             }
         }
         stock(top, sku("충분", 10L), 20L, now.plusDays(400));
+        // 재고 행을 서비스 없이 넣었으므로 SKU×창고 합계와 재고 부족 테이블(ADR-036, ADR-040)을 여기서 맞춘다
+        summaryRecorder.applyPending();
+        lowStockRecorder.refresh(null, null);
         em.flush();
         em.clear();
     }
@@ -214,6 +221,9 @@ class WarehouseDashboardApiIntegrationTest {
         em.persist(InventoryLotJpaEntity.builder()
                 .sectionId(sectionId).lotId(lot.getLotId()).onHandQuantity(onHand).allocatedQuantity(0L)
                 .qualityStatus(QualityStatus.AVAILABLE).build());
+        Long warehouseId = em.find(WarehouseSectionJpaEntity.class, sectionId).getWarehouseId();
+        summaryRecorder.add(skuId, warehouseId, sectionId,
+                InventorySkuSummaryRecorder.contribution(onHand, 0L, QualityStatus.AVAILABLE, true), true);
     }
 
     private void inbound(InboundStatus status, Long warehouseId) {

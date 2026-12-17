@@ -196,6 +196,8 @@ k6 결과와 함께 같은 시간 구간의 다음을 저장한다.
 | 2026-12-14 | S1 단건 조회 | 소규모(SKU 1천) | 로컬 PC 한 대(8코어), 앱·DB docker, k6 동일 PC | 단건 388ms / 546ms, `/details` 315ms / 432ms | 0% | 합격(기준선) | 100 VU 5분, SQL 콘솔 출력 끔. [`s1-results.md`](../performance/s1-results.md) |
 | 2026-12-14 | S1 단건 조회 | 중규모(SKU 5만, 이력 1,020만) | 로컬 PC 한 대(8코어), MySQL 버퍼 풀 128MB, k6 동일 PC | 단건 411ms / 583ms, `/details` 334ms / 460ms | 0% | 합격(소규모 대비 열화 없음) | 100 VU 5분. 목록 1페이지가 2\~3초로 느려짐(S2에서 확인). [`s1-results.md`](../performance/s1-results.md) |
 | 2026-12-14 | S2 목록 조회 | 중규모(SKU 5만, 이력 1,020만, 지점 발주 20만, 배정 51만) | 로컬 PC 한 대(8코어), MySQL 버퍼 풀 128MB, k6 동일 PC | 50 VU 5분: `/inbounds` 47.6s / 53.2s, `/purchase-orders` 21.9s / 28.9s, `/products/skus` 4.8s / 5.8s. 1 VU 점검: 8개 목록이 1페이지만으로 기준 초과 | `/inbounds` 3.8% | 불합격 | 업무 문서 건수는 가정. [`s2-results.md`](../performance/s2-results.md) |
+| 2026-12-17 | S9 대시보드 | 중규모(SKU 5만, 이력 1,020만, 출고 17만) | 로컬 PC 한 대(8코어), MySQL 버퍼 풀 128MB, k6 동일 PC | 1 VU: 본사 요약 29\~37s, 본사 추이(12개월) 74\~108s, 창고 요약 2.4\~6.6s. 창고 요약 20 VU 5분 32.0s / 39.3s | 0% | 불합격 | 본사 두 API는 1 VU부터 기준 초과라 부하 미실행. [`s9-results.md`](../performance/s9-results.md) |
+| 2026-12-17 | S9 대시보드 (#404 후) | 위와 같음 | 위와 같음 | 1 VU: 창고 요약 0.22\~0.38s, 본사 요약 약 18s. 창고 요약 20 VU 5분 2.88s / 3.84s | 0% | 불합격(창고 요약 개선) | 재고 부족 계산을 재고 부족 테이블로 변경. [`s9-results.md`](../performance/s9-results.md) |
 
 ## 9. 미결 — 사용자 결정 필요
 

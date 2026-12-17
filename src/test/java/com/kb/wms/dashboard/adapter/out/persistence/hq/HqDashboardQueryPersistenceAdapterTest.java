@@ -29,6 +29,8 @@ import com.kb.wms.inbound.adapter.out.persistence.entity.InboundLineJpaEntity;
 import com.kb.wms.inbound.adapter.out.persistence.entity.PurchaseOrderJpaEntity;
 import com.kb.wms.inbound.domain.enums.InboundStatus;
 import com.kb.wms.inbound.domain.enums.PurchaseOrderStatus;
+import com.kb.wms.inventory.adapter.out.persistence.InventoryLowStockRecorder;
+import com.kb.wms.inventory.adapter.out.persistence.InventorySkuSummaryRecorder;
 import com.kb.wms.inventory.adapter.out.persistence.entity.InventoryLotJpaEntity;
 import com.kb.wms.inventory.adapter.out.persistence.entity.LotJpaEntity;
 import com.kb.wms.inventory.domain.enums.LotStatus;
@@ -63,6 +65,8 @@ class HqDashboardQueryPersistenceAdapterTest {
 
     @Autowired private HqDashboardQueryRepository repository;
     @PersistenceContext private EntityManager em;
+    @Autowired private InventorySkuSummaryRecorder summaryRecorder;
+    @Autowired private InventoryLowStockRecorder lowStockRecorder;
 
     private Long w1;
     private Long w2;
@@ -108,6 +112,7 @@ class HqDashboardQueryPersistenceAdapterTest {
         inventoryLot(s1, lotG, 25L, 0L);
         // 만료 로트의 불량 재고도 만료로만 센다
         inventoryLot(s2, lotG, 2L, 0L, QualityStatus.DEFECTIVE);
+        syncInventorySummaries();
     }
 
     @Test
@@ -287,6 +292,23 @@ class HqDashboardQueryPersistenceAdapterTest {
 
     // ---------- 픽스처 ----------
 
+    /**
+     * 재고 행을 서비스 없이 직접 넣어 SKU×창고 합계와 재고 부족 테이블(ADR-036, ADR-040)을 여기서 맞춘다.
+     * 합계는 커밋 직전에 반영되는데 이 테스트는 롤백되므로 직접 반영하고, 재고가 없는 SKU의 부족 행은 다시 계산해 만든다.
+     */
+    private void syncInventorySummaries() {
+        summaryRecorder.applyPending();
+        lowStockRecorder.refresh(null, null);
+    }
+
+    /** 재고 행 하나의 기여분을 합계에 모은다(영속성 어댑터가 저장 때 하는 일). */
+    private void addToSummary(Long sectionId, Long lotId, Long onHand, Long allocated, QualityStatus quality) {
+        LotJpaEntity lot = em.find(LotJpaEntity.class, lotId);
+        Long warehouseId = em.find(WarehouseSectionJpaEntity.class, sectionId).getWarehouseId();
+        summaryRecorder.add(lot.getSkuId(), warehouseId, sectionId, InventorySkuSummaryRecorder.contribution(
+                onHand, allocated, quality, lot.getStatus() == LotStatus.AVAILABLE), true);
+    }
+
     private void flush() {
         em.flush();
         em.clear();
@@ -334,6 +356,7 @@ class HqDashboardQueryPersistenceAdapterTest {
         em.persist(InventoryLotJpaEntity.builder()
                 .sectionId(sectionId).lotId(lotId).onHandQuantity(onHand).allocatedQuantity(allocated)
                 .qualityStatus(quality).build());
+        addToSummary(sectionId, lotId, onHand, allocated, quality);
     }
 
     private Long storeOrder(StoreOrderStatus status, Long warehouseId, LocalDateTime requestedAt) {
