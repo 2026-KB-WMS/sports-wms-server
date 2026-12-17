@@ -99,30 +99,20 @@ public interface InventoryLotJpaRepository extends JpaRepository<InventoryLotJpa
             """)
     boolean existsStockInWarehouse(@Param("warehouseId") Long warehouseId);
 
-    /** 구역별 재고 2단계: 커서로 고른 SKU의 구역 합계만 읽는다(#419). 보유 0 행은 빼고 합산한다. */
+    /** 구역별 재고 2단계: 커서로 고른 SKU의 구역×SKU 합계 행을 읽는다(ADR-041). */
     @Query("""
             select new com.kb.wms.inventory.application.port.in.result.InventorySectionSummary(
                 w.warehouseId, w.name, ws.sectionId, ws.sectionCode, ws.name,
                 s.skuId, s.skuCode, s.name, s.unit, c.categoryId, c.name,
-                sum(il.onHandQuantity),
-                sum(case when il.qualityStatus = com.kb.wms.inventory.domain.enums.QualityStatus.AVAILABLE
-                          and l.status = com.kb.wms.inventory.domain.enums.LotStatus.AVAILABLE
-                         then il.onHandQuantity - il.allocatedQuantity else 0L end),
-                sum(il.allocatedQuantity),
-                sum(case when il.qualityStatus = com.kb.wms.inventory.domain.enums.QualityStatus.DEFECTIVE
-                         then il.onHandQuantity else 0L end))
-            from InventoryLotJpaEntity il
-            join LotJpaEntity l on l.lotId = il.lotId
-            join ProductSkuJpaEntity s on s.skuId = l.skuId
+                x.totalQuantity, x.availableQuantity, x.allocatedQuantity, x.defectiveQuantity)
+            from InventorySectionSummaryJpaEntity x
+            join ProductSkuJpaEntity s on s.skuId = x.skuId
             join ProductJpaEntity p on p.productId = s.productId
             join CategoryJpaEntity c on c.categoryId = p.categoryId
-            join WarehouseSectionJpaEntity ws on ws.sectionId = il.sectionId
+            join WarehouseSectionJpaEntity ws on ws.sectionId = x.sectionId
             join WarehouseJpaEntity w on w.warehouseId = ws.warehouseId
-            where il.onHandQuantity > 0
-              and il.sectionId = :sectionId
+            where x.sectionId = :sectionId
               and s.skuId in :skuIds
-            group by w.warehouseId, w.name, ws.sectionId, ws.sectionCode, ws.name,
-                     s.skuId, s.skuCode, s.name, s.unit, c.categoryId, c.name
             """)
     List<InventorySectionSummary> findSectionSummariesBySkuIds(@Param("sectionId") Long sectionId,
                                                                @Param("skuIds") Collection<Long> skuIds);

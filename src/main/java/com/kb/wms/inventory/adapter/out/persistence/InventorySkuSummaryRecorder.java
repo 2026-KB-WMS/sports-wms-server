@@ -15,11 +15,13 @@ import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
 
 /**
- * SKU×창고 재고 합계(inventory_sku_summary)에 재고 행·로트 상태 변경의 차이를 더한다(ADR-036).
+ * SKU×창고 재고 합계(inventory_sku_summary, ADR-036)와 구역×SKU 재고 합계(inventory_section_summary, ADR-041)에
+ * 재고 행·로트 상태 변경의 차이를 더한다.
  *
- * <p>차이는 트랜잭션 동안 모아 두었다가 커밋 직전에 (sku_id, warehouse_id) 순서로 한 번씩 반영한다.
- * 바로 반영하면 여러 SKU를 다루는 두 트랜잭션이 합계 행을 서로 다른 순서로 잠가 데드락이 날 수 있다.
- * 합계 행은 잠금 순서의 맨 끝(구역 → 로트 → 재고 행 → SKU → 합계 → 재고 부족)이고, 커밋까지 잠깐만 잡힌다.
+ * <p>차이는 트랜잭션 동안 모아 두었다가 커밋 직전에 키 순서로 한 번씩 반영한다. SKU×창고 합계는 (sku_id, warehouse_id),
+ * 구역 합계는 (section_id, sku_id) 순서다. 바로 반영하면 여러 SKU를 다루는 두 트랜잭션이 합계 행을 서로 다른 순서로
+ * 잠가 데드락이 날 수 있다. 합계 행은 잠금 순서의 끝(구역 → 로트 → 재고 행 → SKU → SKU×창고 합계 → 구역 합계
+ * → 재고 부족)이고, 커밋까지 잠깐만 잡힌다.
  * 가용 수량이 바뀐 (SKU, 창고)는 반영한 뒤 재고 부족 테이블도 다시 계산한다(ADR-040).
  */
 @Component
@@ -39,6 +41,17 @@ public class InventorySkuSummaryRecorder {
                 (sku_id, warehouse_id, total_quantity, available_quantity, allocated_quantity, defective_quantity)
             values (?, ?, ?, ?, ?, ?)""";
 
+    private static final String SECTION_UPDATE = """
+            update inventory_section_summary
+            set total_quantity = total_quantity + ?, available_quantity = available_quantity + ?,
+                allocated_quantity = allocated_quantity + ?, defective_quantity = defective_quantity + ?
+            where section_id = ? and sku_id = ?""";
+
+    private static final String SECTION_INSERT = """
+            insert into inventory_section_summary
+                (section_id, sku_id, total_quantity, available_quantity, allocated_quantity, defective_quantity)
+            values (?, ?, ?, ?, ?, ?)""";
+
     private final JdbcTemplate jdbcTemplate;
     private final EntityManager entityManager;
     private final InventoryLowStockRecorder lowStockRecorder;
@@ -52,43 +65,47 @@ public class InventorySkuSummaryRecorder {
     }
 
     /**
-     * 차이를 모은다. {@code newRow}이면 차이가 0이어도 합계 행을 만든다(그 창고에 SKU 재고 행이 생겼다는 표시).
-     * 트랜잭션 밖이면 바로 반영한다.
+     * 재고 행 하나의 차이를 SKU×창고 합계와 구역 합계에 모은다. {@code newRow}이면 차이가 0이어도 두 합계 행을
+     * 만든다(그 창고·구역에 SKU 재고 행이 생겼다는 표시). 트랜잭션 밖이면 바로 반영한다.
      */
-    public void add(Long skuId, Long warehouseId, Delta delta, boolean newRow) {
+    public void add(Long skuId, Long warehouseId, Long sectionId, Delta delta, boolean newRow) {
         if (delta.isZero() && !newRow) {
             return;
         }
         Key key = new Key(skuId, warehouseId);
+        SectionKey sectionKey = new SectionKey(sectionId, skuId);
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
             apply(key, delta);
+            applySection(sectionKey, delta);
             refreshLowStock(key, delta);
             return;
         }
-        pending().merge(key, delta, Delta::plus);
+        Pending pending = pending();
+        pending.sku().merge(key, delta, Delta::plus);
+        pending.section().merge(sectionKey, delta, Delta::plus);
     }
 
     /** 모아 둔 차이를 반영한다. 커밋 직전에 불리고, 롤백되는 테스트 트랜잭션에서 합계를 확인할 때도 직접 부른다. */
     public void applyPending() {
-        @SuppressWarnings("unchecked")
-        Map<Key, Delta> pending = (Map<Key, Delta>) TransactionSynchronizationManager.getResource(PENDING_KEY);
-        if (pending == null || pending.isEmpty()) {
+        Pending pending = (Pending) TransactionSynchronizationManager.getResource(PENDING_KEY);
+        if (pending == null || pending.sku().isEmpty()) {
             return;
         }
         // 다른 행의 변경을 먼저 내보내, 합계 행이 이 트랜잭션에서 마지막으로 잠기게 한다.
         entityManager.flush();
         // 안전 재고를 바꾸는 트랜잭션과 잠금 순서를 맞추려고 SKU 행을 합계보다 먼저 잠근다(ADR-040).
-        lowStockRecorder.lockSkus(pending.keySet().stream().map(Key::skuId).distinct().toList());
-        pending.forEach(this::apply);
-        pending.forEach(this::refreshLowStock);
-        pending.clear();
+        lowStockRecorder.lockSkus(pending.sku().keySet().stream().map(Key::skuId).distinct().toList());
+        pending.sku().forEach(this::apply);
+        pending.section().forEach(this::applySection);
+        pending.sku().forEach(this::refreshLowStock);
+        pending.sku().clear();
+        pending.section().clear();
     }
 
-    private Map<Key, Delta> pending() {
-        @SuppressWarnings("unchecked")
-        Map<Key, Delta> pending = (Map<Key, Delta>) TransactionSynchronizationManager.getResource(PENDING_KEY);
+    private Pending pending() {
+        Pending pending = (Pending) TransactionSynchronizationManager.getResource(PENDING_KEY);
         if (pending == null) {
-            Map<Key, Delta> created = new TreeMap<>();
+            Pending created = new Pending(new TreeMap<>(), new TreeMap<>());
             TransactionSynchronizationManager.bindResource(PENDING_KEY, created);
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override
@@ -130,11 +147,41 @@ public class InventorySkuSummaryRecorder {
                 key.skuId(), key.warehouseId());
     }
 
+    private void applySection(SectionKey key, Delta d) {
+        if (updateSection(key, d) > 0) {
+            return;
+        }
+        try {
+            jdbcTemplate.update(SECTION_INSERT, key.sectionId(), key.skuId(), d.total(), d.available(), d.allocated(),
+                    d.defective());
+        } catch (DuplicateKeyException e) {
+            // 같은 (구역, SKU)의 첫 재고가 다른 트랜잭션에서 동시에 생겨 그쪽이 먼저 행을 만들었다.
+            updateSection(key, d);
+        }
+    }
+
+    private int updateSection(SectionKey key, Delta d) {
+        return jdbcTemplate.update(SECTION_UPDATE, d.total(), d.available(), d.allocated(), d.defective(),
+                key.sectionId(), key.skuId());
+    }
+
+    /** 트랜잭션 동안 모은 차이. 두 합계는 같은 재고 행 변경에서 나오므로 SKU×창고 쪽이 비면 구역 쪽도 비어 있다. */
+    private record Pending(Map<Key, Delta> sku, Map<SectionKey, Delta> section) {
+    }
+
     record Key(Long skuId, Long warehouseId) implements Comparable<Key> {
         @Override
         public int compareTo(Key o) {
             int c = skuId.compareTo(o.skuId);
             return c != 0 ? c : warehouseId.compareTo(o.warehouseId);
+        }
+    }
+
+    record SectionKey(Long sectionId, Long skuId) implements Comparable<SectionKey> {
+        @Override
+        public int compareTo(SectionKey o) {
+            int c = sectionId.compareTo(o.sectionId);
+            return c != 0 ? c : skuId.compareTo(o.skuId);
         }
     }
 

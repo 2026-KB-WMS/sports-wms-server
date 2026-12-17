@@ -26,7 +26,8 @@ public class LotPersistenceAdapter implements LotRepository {
     private final InventorySkuSummaryRecorder summaryRecorder;
 
     /**
-     * 로트가 가용 ↔ 비가용으로 바뀌면 그 로트 재고 행의 가용 수량만큼 SKU×창고 합계의 가용을 옮긴다(ADR-036).
+     * 로트가 가용 ↔ 비가용으로 바뀌면 그 로트 재고 행의 가용 수량만큼 SKU×창고 합계(ADR-036)와
+     * 구역×SKU 합계(ADR-041)의 가용을 옮긴다.
      * 이전 상태와 재고 행은 영속성 컨텍스트의 엔티티에서 읽는다. 로트 상태 변경은 로트와 재고 행을 모두 잠가 둔다.
      */
     @Override
@@ -45,7 +46,7 @@ public class LotPersistenceAdapter implements LotRepository {
                 long available = row.getOnHandQuantity() - row.getAllocatedQuantity();
                 summaryRecorder.add(saved.getSkuId(),
                         inventoryLotJpaRepository.findWarehouseIdBySectionId(row.getSectionId()).orElseThrow(),
-                        new InventorySkuSummaryRecorder.Delta(0, sign * available, 0, 0), false);
+                        row.getSectionId(), new InventorySkuSummaryRecorder.Delta(0, sign * available, 0, 0), false);
             }
         }
         return saved;
