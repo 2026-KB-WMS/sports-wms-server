@@ -61,6 +61,7 @@ public class HqDashboardService implements HqDashboardUseCase {
         }
 
         YearMonth previous = month.minusMonths(1);
+        Map<Long, FlowCount> outboundInProgress = dashboardQueryRepository.findOutboundInProgressByWarehouse();
         return new HqDashboardSummary(
                 month,
                 dashboardQueryRepository.findPendingCounts(),
@@ -71,10 +72,10 @@ public class HqDashboardService implements HqDashboardUseCase {
                         dashboardQueryRepository.findInboundCompleted(previous, null)),
                 new FlowTotals(
                         dashboardQueryRepository.findOutboundCompleted(month, null),
-                        dashboardQueryRepository.findOutboundInProgress(null),
+                        inProgressOf(outboundInProgress, null),
                         dashboardQueryRepository.findOutboundCompleted(previous, null)),
                 storeOrderStats(dashboardQueryRepository.countStoreOrdersByStatus(month)),
-                dashboardQueryRepository.findWarehouseRows(month));
+                dashboardQueryRepository.findWarehouseRows(month, outboundInProgress));
     }
 
     @Override
@@ -96,7 +97,8 @@ public class HqDashboardService implements HqDashboardUseCase {
             completedByMonth.put(flow.month(), flow);
         }
         FlowCount inboundInProgress = dashboardQueryRepository.findInboundInProgress(warehouseId);
-        FlowCount outboundInProgress = dashboardQueryRepository.findOutboundInProgress(warehouseId);
+        FlowCount outboundInProgress =
+                inProgressOf(dashboardQueryRepository.findOutboundInProgressByWarehouse(), warehouseId);
 
         List<MonthlyFlow> items = new ArrayList<>();
         for (YearMonth month = from; !month.isAfter(current); month = month.plusMonths(1)) {
@@ -124,5 +126,19 @@ public class HqDashboardService implements HqDashboardUseCase {
                 : BigDecimal.valueOf(byStatus.get("COMPLETED")).divide(BigDecimal.valueOf(denominator), 2,
                         RoundingMode.HALF_UP);
         return new StoreOrderStats(total, byStatus, completionRate);
+    }
+
+    /** 창고별 진행중에서 한 창고 값을, {@code warehouseId}가 null이면 전 창고 합을 고른다. 출고는 창고 하나에만 속한다. */
+    private static FlowCount inProgressOf(Map<Long, FlowCount> byWarehouse, Long warehouseId) {
+        if (warehouseId != null) {
+            return byWarehouse.getOrDefault(warehouseId, new FlowCount(0L, 0L));
+        }
+        long count = 0;
+        long quantity = 0;
+        for (FlowCount flow : byWarehouse.values()) {
+            count += flow.count();
+            quantity += flow.quantity();
+        }
+        return new FlowCount(count, quantity);
     }
 }

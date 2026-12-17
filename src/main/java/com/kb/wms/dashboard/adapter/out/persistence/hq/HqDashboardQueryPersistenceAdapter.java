@@ -129,11 +129,14 @@ public class HqDashboardQueryPersistenceAdapter implements HqDashboardQueryRepos
     }
 
     @Override
-    public FlowCount findOutboundInProgress(Long warehouseId) {
-        String jpql = "select count(distinct o.outboundId), coalesce(sum(" + OUTBOUND_QUANTITY + "), 0L) "
-                + OUTBOUND_FROM + "where o.status in (" + OUTBOUND_IN_PROGRESS + ")"
-                + warehouseFilter("so.warehouseId", warehouseId);
-        return flowCount(jpql, warehouseId);
+    public Map<Long, FlowCount> findOutboundInProgressByWarehouse() {
+        Map<Long, FlowCount> byWarehouse = new HashMap<>();
+        for (Object[] row : entityManager.createQuery("select so.warehouseId, count(distinct o.outboundId), coalesce(sum("
+                + OUTBOUND_QUANTITY + "), 0L) " + OUTBOUND_FROM + "where o.status in (" + OUTBOUND_IN_PROGRESS + ")"
+                + " group by so.warehouseId", Object[].class).getResultList()) {
+            byWarehouse.put(longOf(row[0]), new FlowCount(longOf(row[1]), longOf(row[2])));
+        }
+        return byWarehouse;
     }
 
     @Override
@@ -154,7 +157,7 @@ public class HqDashboardQueryPersistenceAdapter implements HqDashboardQueryRepos
     }
 
     @Override
-    public List<WarehouseDashboardRow> findWarehouseRows(YearMonth month) {
+    public List<WarehouseDashboardRow> findWarehouseRows(YearMonth month, Map<Long, FlowCount> outboundInProgress) {
         List<Object[]> warehouses = entityManager.createQuery(
                 "select w.warehouseId, w.name from WarehouseJpaEntity w where w.status = "
                         + WAREHOUSE_STATUS + "ACTIVE order by w.warehouseId", Object[].class)
@@ -175,9 +178,6 @@ public class HqDashboardQueryPersistenceAdapter implements HqDashboardQueryRepos
                 + INBOUND_FROM + "where i.status = " + INBOUND_STATUS + "INSPECTING group by i.warehouseId", null);
         Map<Long, Long> outboundCompleted = sumByWarehouse("select s.warehouseId, s.shippedQuantity"
                 + " from OutboundMonthlySummaryJpaEntity s where s.monthStart = :month", month);
-        Map<Long, Long> outboundInProgress = sumByWarehouse("select so.warehouseId, coalesce(sum("
-                + OUTBOUND_QUANTITY + "), 0L) " + OUTBOUND_FROM + "where o.status in (" + OUTBOUND_IN_PROGRESS + ")"
-                + " group by so.warehouseId", null);
 
         Map<Long, Long> lowStockByWarehouse = countLowStockSkusByWarehouse();
         List<WarehouseDashboardRow> result = new ArrayList<>();
@@ -189,7 +189,7 @@ public class HqDashboardQueryPersistenceAdapter implements HqDashboardQueryRepos
                     new WarehouseFlowQuantity(inboundCompleted.getOrDefault(warehouseId, 0L),
                             inboundInProgress.getOrDefault(warehouseId, 0L)),
                     new WarehouseFlowQuantity(outboundCompleted.getOrDefault(warehouseId, 0L),
-                            outboundInProgress.getOrDefault(warehouseId, 0L))));
+                            outboundInProgress.getOrDefault(warehouseId, new FlowCount(0L, 0L)).quantity())));
         }
         return result;
     }

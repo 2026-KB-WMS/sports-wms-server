@@ -53,7 +53,8 @@ class HqDashboardServiceTest {
         when(repository.findInboundCompleted(any(), eq(null))).thenReturn(new FlowCount(1L, 10L));
         when(repository.findInboundInProgress(null)).thenReturn(new FlowCount(0L, 0L));
         when(repository.findOutboundCompleted(any(), eq(null))).thenReturn(new FlowCount(2L, 20L));
-        when(repository.findOutboundInProgress(null)).thenReturn(new FlowCount(0L, 0L));
+        Map<Long, FlowCount> outboundInProgress = Map.of(1L, new FlowCount(1L, 4L), 2L, new FlowCount(2L, 5L));
+        when(repository.findOutboundInProgressByWarehouse()).thenReturn(outboundInProgress);
         when(repository.countStoreOrdersByStatus(any())).thenReturn(Map.of());
         when(repository.findPendingCounts()).thenReturn(new PendingCounts(1L, 2L, 3L));
 
@@ -66,6 +67,10 @@ class HqDashboardServiceTest {
         verify(repository).findInboundCompleted(current, null);
         verify(repository).findInboundCompleted(current.minusMonths(1), null);
         verify(repository).findOutboundCompleted(current.minusMonths(1), null);
+        // 창고별 진행중 출고는 한 번만 조회해 전체 합계(건수 3, 수량 9)와 창고별 비교에 함께 쓴다
+        assertThat(summary.outbound().inProgress()).isEqualTo(new FlowCount(3L, 9L));
+        verify(repository).findOutboundInProgressByWarehouse();
+        verify(repository).findWarehouseRows(current, outboundInProgress);
     }
 
     @Test
@@ -119,7 +124,8 @@ class HqDashboardServiceTest {
         when(repository.findMonthlyCompleted(current.minusMonths(2), current, null)).thenReturn(List.of(
                 new MonthlyFlow(current.minusMonths(2), 100L, 40L, null, null)));
         when(repository.findInboundInProgress(null)).thenReturn(new FlowCount(1L, 7L));
-        when(repository.findOutboundInProgress(null)).thenReturn(new FlowCount(2L, 9L));
+        when(repository.findOutboundInProgressByWarehouse()).thenReturn(
+                Map.of(1L, new FlowCount(1L, 4L), 2L, new FlowCount(1L, 5L)));
         when(repository.findTopOutboundSkus(current, null, 5)).thenReturn(List.of());
 
         HqDashboardTrends trends = service.getTrends(new HqTrendsQuery(3, null));
@@ -137,7 +143,7 @@ class HqDashboardServiceTest {
         YearMonth current = YearMonth.now();
         when(repository.findMonthlyCompleted(current.minusMonths(5), current, null)).thenReturn(List.of());
         when(repository.findInboundInProgress(null)).thenReturn(new FlowCount(0L, 0L));
-        when(repository.findOutboundInProgress(null)).thenReturn(new FlowCount(0L, 0L));
+        when(repository.findOutboundInProgressByWarehouse()).thenReturn(Map.of());
         List<TopOutboundSku> top = List.of(new TopOutboundSku(1L, "SKU-1", "축구공", 50L));
         when(repository.findTopOutboundSkus(current, null, 5)).thenReturn(top);
 
@@ -176,7 +182,7 @@ class HqDashboardServiceTest {
         when(repository.findInboundCompleted(any(), eq(null))).thenReturn(new FlowCount(0L, 0L));
         when(repository.findInboundInProgress(null)).thenReturn(new FlowCount(0L, 0L));
         when(repository.findOutboundCompleted(any(), eq(null))).thenReturn(new FlowCount(0L, 0L));
-        when(repository.findOutboundInProgress(null)).thenReturn(new FlowCount(0L, 0L));
-        when(repository.findWarehouseRows(any())).thenReturn(List.of());
+        when(repository.findOutboundInProgressByWarehouse()).thenReturn(Map.of());
+        when(repository.findWarehouseRows(any(), any())).thenReturn(List.of());
     }
 }

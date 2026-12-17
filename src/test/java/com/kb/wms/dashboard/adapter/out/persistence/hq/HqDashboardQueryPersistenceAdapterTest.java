@@ -185,10 +185,11 @@ class HqDashboardQueryPersistenceAdapterTest {
 
         assertThat(repository.findOutboundCompleted(OCT, null)).isEqualTo(new FlowCount(2L, 55L));
         assertThat(repository.findOutboundCompleted(YearMonth.of(2026, 9), null)).isEqualTo(new FlowCount(1L, 25L));
-        // PICKING은 할당 수량(30), SHIPPED는 출고 수량(12)
-        assertThat(repository.findOutboundInProgress(null)).isEqualTo(new FlowCount(2L, 42L));
         assertThat(repository.findOutboundCompleted(OCT, w2)).isEqualTo(new FlowCount(1L, 15L));
-        assertThat(repository.findOutboundInProgress(w1)).isEqualTo(new FlowCount(1L, 30L));
+        // 진행중은 창고별: PICKING은 할당 수량(w1 30), SHIPPED는 출고 수량(w2 12). READY·취소는 빠진다
+        assertThat(repository.findOutboundInProgressByWarehouse())
+                .containsEntry(w1, new FlowCount(1L, 30L))
+                .containsEntry(w2, new FlowCount(1L, 12L));
     }
 
     @Test
@@ -213,7 +214,8 @@ class HqDashboardQueryPersistenceAdapterTest {
         seedOutbounds();
 
         // 다른 테스트가 커밋해 둔 창고가 섞일 수 있어 이 테스트가 만든 창고만 본다
-        List<WarehouseDashboardRow> rows = repository.findWarehouseRows(OCT).stream()
+        List<WarehouseDashboardRow> rows = repository.findWarehouseRows(OCT, repository.findOutboundInProgressByWarehouse())
+                .stream()
                 .filter(row -> List.of(w1, w2, w3Inactive).contains(row.warehouseId()))
                 .toList();
 
