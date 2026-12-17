@@ -14,7 +14,6 @@ import com.kb.wms.inventory.adapter.out.persistence.repository.LotJpaRepository;
 import com.kb.wms.inventory.adapter.out.persistence.repository.LotWarehouseJpaRepository;
 import com.kb.wms.inventory.application.port.out.InventoryLotRepository;
 import com.kb.wms.inventory.domain.entity.InventoryLot;
-import com.kb.wms.inventory.domain.enums.LotStatus;
 
 import lombok.RequiredArgsConstructor;
 
@@ -44,12 +43,11 @@ public class InventoryLotPersistenceAdapter implements InventoryLotRepository {
         InventoryLot saved = inventoryLotJpaRepository
                 .save(InventoryLotJpaEntity.fromDomain(inventoryLot, lot.getExpiryDate())).toDomain();
 
-        boolean lotAvailable = lot.getStatus() == LotStatus.AVAILABLE;
         InventorySkuSummaryRecorder.Delta delta = InventorySkuSummaryRecorder
                 .contribution(saved.getOnHandQuantity(), saved.getAllocatedQuantity(), saved.getQualityStatus(),
-                        lotAvailable)
+                        lot.getStatus())
                 .minus(InventorySkuSummaryRecorder
-                        .contribution(beforeOnHand, beforeAllocated, saved.getQualityStatus(), lotAvailable));
+                        .contribution(beforeOnHand, beforeAllocated, saved.getQualityStatus(), lot.getStatus()));
         Long warehouseId = inventoryLotJpaRepository.findWarehouseIdBySectionId(saved.getSectionId()).orElseThrow();
         summaryRecorder.add(lot.getSkuId(), warehouseId, saved.getSectionId(), delta, current == null);
         // 창고×로트 소속(ADR-038)은 그 창고에 이 로트의 재고 행이 처음 생길 때 넣는다. 재고 행을 만드는 입고는

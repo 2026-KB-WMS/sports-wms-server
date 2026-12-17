@@ -132,6 +132,15 @@ class InventorySkuSummaryConsistencyTest {
         assertThat(summary()).containsExactlyEntriesOf(new TreeMap<>(Map.of(
                 warehouse1, List.of(85L, 80L, 0L, 5L),
                 warehouse2, List.of(60L, 60L, 0L, 0L))));
+
+        // 로트 상태별 분류는 상태를 따라 옮겨 간다: 격리하면 품질 불량 재고까지 로트 전체가 격리로 옮긴다
+        // (재고가 남은 로트는 폐기할 수 없어 폐기 전이는 여기서 거치지 않는다)
+        lotUseCase.changeLotStatus(lotA, new LotStatusChangeCommand(LotStatus.QUARANTINED, "검사", USER));
+        assertMatchesRows();
+        // 창고1: 정상 0, 격리 85(가용 80 + 불량 5), 폐기 0, 만료 0 / 창고2: 정상 60
+        assertThat(lotStatusSummary()).containsExactlyEntriesOf(new TreeMap<>(Map.of(
+                warehouse1, List.of(0L, 85L, 0L, 0L),
+                warehouse2, List.of(60L, 0L, 0L, 0L))));
     }
 
     private void assertMatchesRows() {
@@ -178,6 +187,37 @@ class InventorySkuSummaryConsistencyTest {
                             List.of(rs.getLong(2), rs.getLong(3), rs.getLong(4), rs.getLong(5)));
                 }, skuId);
         assertThat(sectionSummary).isEqualTo(sectionFromRows);
+
+        Map<Long, List<Long>> lotStatusFromRows = new TreeMap<>();
+        jdbcTemplate.query("""
+                select ws.warehouse_id,
+                       sum(case when l.status = 'AVAILABLE' and il.quality_status = 'AVAILABLE'
+                                then il.on_hand_quantity else 0 end),
+                       sum(case when l.status = 'QUARANTINED' then il.on_hand_quantity else 0 end),
+                       sum(case when l.status = 'DISPOSED' then il.on_hand_quantity else 0 end),
+                       sum(case when l.status = 'EXPIRED' then il.on_hand_quantity else 0 end)
+                from inventory_lot il
+                join lot l on l.lot_id = il.lot_id
+                join warehouse_section ws on ws.section_id = il.section_id
+                where l.sku_id = ?
+                group by ws.warehouse_id""",
+                rs -> {
+                    lotStatusFromRows.put(rs.getLong(1),
+                            List.of(rs.getLong(2), rs.getLong(3), rs.getLong(4), rs.getLong(5)));
+                }, skuId);
+        assertThat(lotStatusSummary()).isEqualTo(lotStatusFromRows);
+    }
+
+    /** 창고별 [정상, 격리, 폐기, 만료] (ADR-043) */
+    private Map<Long, List<Long>> lotStatusSummary() {
+        Map<Long, List<Long>> result = new TreeMap<>();
+        jdbcTemplate.query("""
+                select warehouse_id, sound_quantity, quarantined_quantity, disposed_quantity, expired_quantity
+                from inventory_sku_summary where sku_id = ?""",
+                rs -> {
+                    result.put(rs.getLong(1), List.of(rs.getLong(2), rs.getLong(3), rs.getLong(4), rs.getLong(5)));
+                }, skuId);
+        return result;
     }
 
     /** 창고별 [총, 가용, 할당, 불량] */

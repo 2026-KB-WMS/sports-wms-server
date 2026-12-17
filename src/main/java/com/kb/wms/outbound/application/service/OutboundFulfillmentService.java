@@ -2,6 +2,7 @@ package com.kb.wms.outbound.application.service;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.time.YearMonth;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -24,6 +25,7 @@ import com.kb.wms.outbound.application.port.in.result.OutboundPickingCompleteRes
 import com.kb.wms.outbound.application.port.in.result.OutboundPickingCompleteResult;
 import com.kb.wms.outbound.application.port.in.result.OutboundShipResult;
 import com.kb.wms.outbound.application.port.in.result.OutboundView;
+import com.kb.wms.outbound.application.port.out.OutboundMonthlySummaryRepository;
 import com.kb.wms.outbound.application.port.out.OutboundQueryRepository;
 import com.kb.wms.outbound.application.port.out.OutboundRepository;
 import com.kb.wms.outbound.application.port.out.OutboundStockPort.StockPick;
@@ -66,6 +68,7 @@ public class OutboundFulfillmentService implements OutboundFulfillmentUseCase {
     private final SkuSupplyPricePort skuSupplyPricePort;
     private final StoreOrderPort storeOrderPort;
     private final StatusHistoryUseCase statusHistoryUseCase;
+    private final OutboundMonthlySummaryRepository monthlySummaryRepository;
 
     @Override
     @Transactional
@@ -177,8 +180,8 @@ public class OutboundFulfillmentService implements OutboundFulfillmentUseCase {
         statusHistoryUseCase.record(OutboundHistoryEntityType.OUTBOUND.name(), outboundId,
                 OutboundStatus.SHIPPED.name(), OutboundStatus.DELIVERED.name(), null, userId);
 
-        List<Long> allocationIds = outboundRepository.findLinesByOutboundId(outboundId).stream()
-                .map(OutboundLine::getAllocationId).sorted().toList();
+        List<OutboundLine> lines = outboundRepository.findLinesByOutboundId(outboundId);
+        List<Long> allocationIds = lines.stream().map(OutboundLine::getAllocationId).sorted().toList();
         Set<Long> orderLineIds = stockAllocationRepository.findAllByIdForUpdate(allocationIds).stream()
                 .map(StockAllocation::getStoreOrderLineId).collect(Collectors.toSet());
         storeOrderPort.refreshLineStatuses(orderLineIds);
@@ -190,6 +193,9 @@ public class OutboundFulfillmentService implements OutboundFulfillmentUseCase {
         } else {
             order = storeOrderPort.completeIfFulfilled(storeOrderId, userId);
         }
+        // 같은 달·창고의 배송 완료가 모두 거치는 행이라 마지막 쓰기로 둬 잠금을 짧게 쥔다(ADR-042).
+        monthlySummaryRepository.addCompleted(YearMonth.from(outbound.getDeliveredAt()), order.warehouseId(),
+                lines.stream().mapToLong(OutboundLine::getShippedQuantity).sum());
 
         OutboundView view = findViewOrThrow(outboundId);
         return new OutboundDeliverResult(view.outboundId(), view.outboundNo(), view.status(), view.deliveredAt(),

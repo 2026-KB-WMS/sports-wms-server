@@ -53,3 +53,4 @@
 | [039](039-stock-allocation-warehouse.md) | 배정은 배정할 때의 창고를 직접 저장한다 | Accepted | 2026-12-16 |
 | [040](040-inventory-low-stock-table.md) | 재고 부족 목록은 부족한 (창고, SKU)만 담은 테이블을 같은 트랜잭션에서 다시 계산해 읽는다 | Accepted | 2026-12-16 |
 | [041](041-inventory-section-summary.md) | 구역별 재고 목록은 같은 트랜잭션에서 맞추는 구역×SKU 합계 테이블을 읽는다 | Accepted | 2026-12-17 |
+| [042](042-monthly-flow-summary.md) | 월별 입고·출고 완료 합계는 완료 트랜잭션에서 더한 월×창고 합계 테이블을 읽는다 | Accepted | 2026-12-17 |

@@ -206,4 +206,4 @@
 ## 구현 시 참고
 
 - 새 도메인(`dashboard`)이라 `docs/README.md` 표 추가, 이슈·서브이슈 생성, 집계 방식(읽기 전용 쿼리 조인)을 정하는 ADR 추가가 필요하다.
-- 집계 쿼리는 대상 테이블이 늘어 느려질 수 있으므로 `summary`와 `trends`를 분리했다. 필요하면 인덱스(`inbound.received_at`, `outbound.delivered_at`, 상태 컬럼)를 V2 이후 마이그레이션으로 추가한다.
+- 집계 쿼리는 대상 테이블이 늘어 느려질 수 있으므로 `summary`와 `trends`를 분리했다. 월별 완료 입출고는 월×창고 합계 테이블을 읽는다([ADR-042](../adr/042-monthly-flow-summary.md)). 응답은 그대로다.

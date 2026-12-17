@@ -47,4 +47,20 @@ public class InventorySkuSummaryJpaEntity {
 
     @Column(name = "defective_quantity", nullable = false)
     private Long defectiveQuantity;
+
+    /** 정상 재고: 가용 로트의 품질 가용 보유 수량(ADR-043). */
+    @Column(name = "sound_quantity", nullable = false)
+    private Long soundQuantity;
+
+    /** 격리 로트의 보유 수량(품질 무관). */
+    @Column(name = "quarantined_quantity", nullable = false)
+    private Long quarantinedQuantity;
+
+    /** 폐기 로트의 보유 수량(품질 무관). */
+    @Column(name = "disposed_quantity", nullable = false)
+    private Long disposedQuantity;
+
+    /** 만료 로트의 보유 수량(품질 무관). */
+    @Column(name = "expired_quantity", nullable = false)
+    private Long expiredQuantity;
 }

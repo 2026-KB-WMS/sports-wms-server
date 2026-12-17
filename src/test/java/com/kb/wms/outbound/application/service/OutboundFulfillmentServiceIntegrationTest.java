@@ -357,6 +357,14 @@ class OutboundFulfillmentServiceIntegrationTest {
         assertThat(orderLine(lineA).getStatus()).isEqualTo(StoreOrderLineStatus.COMPLETED);
         assertThat(orderLine(lineB).getStatus()).isEqualTo(StoreOrderLineStatus.COMPLETED);
         assertThat(statusHistoryUseCase.findHistory(StoreOrderHistoryEntityType.STORE_ORDER.name(), order)).isNotEmpty();
+        // 배송 완료 달의 담당 창고 합계에 한 건과 출고 수량(3 + 2)을 더한다(ADR-042)
+        Object[] summary = entityManager.createQuery("""
+                select s.outboundCount, s.shippedQuantity from OutboundMonthlySummaryJpaEntity s
+                where s.monthStart = :month and s.warehouseId = :warehouseId""", Object[].class)
+                .setParameter("month", result.deliveredAt().toLocalDate().withDayOfMonth(1))
+                .setParameter("warehouseId", warehouse)
+                .getSingleResult();
+        assertThat(summary).containsExactly(1L, 5L);
         assertThatThrownBy(() -> useCase.deliver(outboundId, hq(USER)))
                 .satisfies(e -> assertThat(errorCodeOf(e)).isEqualTo("CONFLICT"));
     }

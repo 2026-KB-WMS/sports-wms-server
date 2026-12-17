@@ -24,6 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.kb.wms.inbound.adapter.out.persistence.entity.InboundJpaEntity;
 import com.kb.wms.inbound.adapter.out.persistence.entity.InboundLineJpaEntity;
 import com.kb.wms.inbound.domain.enums.InboundStatus;
+import com.kb.wms.inbound.application.port.out.InboundMonthlySummaryRepository;
 import com.kb.wms.inventory.adapter.out.persistence.InventoryLowStockRecorder;
 import com.kb.wms.inventory.adapter.out.persistence.InventorySkuSummaryRecorder;
 import com.kb.wms.inventory.adapter.out.persistence.entity.InventoryLotJpaEntity;
@@ -33,6 +34,7 @@ import com.kb.wms.inventory.domain.enums.QualityStatus;
 import com.kb.wms.outbound.adapter.out.persistence.entity.OutboundJpaEntity;
 import com.kb.wms.outbound.adapter.out.persistence.entity.OutboundLineJpaEntity;
 import com.kb.wms.outbound.adapter.out.persistence.entity.StockAllocationJpaEntity;
+import com.kb.wms.outbound.application.port.out.OutboundMonthlySummaryRepository;
 import com.kb.wms.outbound.domain.enums.AllocationStatus;
 import com.kb.wms.outbound.domain.enums.OutboundStatus;
 import com.kb.wms.product.adapter.out.persistence.entity.ProductSkuJpaEntity;
@@ -66,6 +68,8 @@ class HqDashboardApiIntegrationTest {
     @PersistenceContext private EntityManager em;
     @Autowired private InventorySkuSummaryRecorder summaryRecorder;
     @Autowired private InventoryLowStockRecorder lowStockRecorder;
+    @Autowired private InboundMonthlySummaryRepository inboundMonthlySummary;
+    @Autowired private OutboundMonthlySummaryRepository outboundMonthlySummary;
 
     private Long warehouseId;
     private Long skuId;
@@ -99,7 +103,7 @@ class HqDashboardApiIntegrationTest {
                 .sectionId(section.getSectionId()).lotId(lot.getLotId()).onHandQuantity(60L).allocatedQuantity(10L)
                 .qualityStatus(QualityStatus.AVAILABLE).build());
         summaryRecorder.add(skuId, warehouseId, section.getSectionId(),
-                InventorySkuSummaryRecorder.contribution(60L, 10L, QualityStatus.AVAILABLE, true), true);
+                InventorySkuSummaryRecorder.contribution(60L, 10L, QualityStatus.AVAILABLE, LotStatus.AVAILABLE), true);
 
         InboundJpaEntity inbound = InboundJpaEntity.builder()
                 .inboundNo("IB-DASH").purchaseOrderId(1L).warehouseId(warehouseId).status(InboundStatus.COMPLETED)
@@ -110,6 +114,7 @@ class HqDashboardApiIntegrationTest {
                 .receivedQuantity(50L).acceptedQuantity(50L).defectiveQuantity(0L)
                 .receivedUnitPrice(BigDecimal.TEN).lineAmount(BigDecimal.valueOf(500))
                 .receivedAt(now).receivedBy(1L).build());
+        inboundMonthlySummary.addCompleted(YearMonth.from(now), warehouseId, 50L);
 
         StoreOrderJpaEntity completed = storeOrder(StoreOrderStatus.COMPLETED, now);
         storeOrder(StoreOrderStatus.REQUESTED, now);
@@ -130,6 +135,7 @@ class HqDashboardApiIntegrationTest {
         em.persist(OutboundLineJpaEntity.builder()
                 .outboundId(outbound.getOutboundId()).allocationId(allocation.getAllocationId())
                 .shippedQuantity(40L).build());
+        outboundMonthlySummary.addCompleted(YearMonth.from(now), completed.getWarehouseId(), 40L);
         // 재고 행을 서비스 없이 넣었으므로 SKU×창고 합계와 재고 부족 테이블(ADR-036, ADR-040)을 여기서 맞춘다
         summaryRecorder.applyPending();
         lowStockRecorder.refresh(null, null);

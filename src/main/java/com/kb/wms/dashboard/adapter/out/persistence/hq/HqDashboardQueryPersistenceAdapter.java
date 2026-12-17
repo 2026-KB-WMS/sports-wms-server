@@ -37,20 +37,11 @@ public class HqDashboardQueryPersistenceAdapter implements HqDashboardQueryRepos
     private static final String INBOUND_STATUS = "com.kb.wms.inbound.domain.enums.InboundStatus.";
     private static final String OUTBOUND_STATUS = "com.kb.wms.outbound.domain.enums.OutboundStatus.";
     private static final String LOT_STATUS = "com.kb.wms.inventory.domain.enums.LotStatus.";
-    private static final String QUALITY_STATUS = "com.kb.wms.inventory.domain.enums.QualityStatus.";
     private static final String PRODUCT_STATUS = "com.kb.wms.product.domain.enums.ProductStatus.";
     private static final String WAREHOUSE_STATUS = "com.kb.wms.warehouse.domain.enums.WarehouseStatus.";
 
     private static final String OUTBOUND_IN_PROGRESS = OUTBOUND_STATUS + "PICKING, "
             + OUTBOUND_STATUS + "PICKED, " + OUTBOUND_STATUS + "SHIPPED";
-
-    /** 재고 합계에서 빼는 로트 상태(격리·폐기·만료). */
-    private static final String EXCLUDED_LOT_STATUSES = LOT_STATUS + "QUARANTINED, " + LOT_STATUS + "DISPOSED, "
-            + LOT_STATUS + "EXPIRED";
-
-    /** 정상 재고 조건: 격리·폐기 로트가 아니고 품질 상태가 가용인 재고. 쿼리의 il(재고), l(로트) 별칭을 쓴다. */
-    private static final String SOUND_STOCK = "l.status not in (" + EXCLUDED_LOT_STATUSES + ")"
-            + " and il.qualityStatus = " + QUALITY_STATUS + "AVAILABLE";
 
     /**
      * 출고 한 항목의 집계 수량. 피킹 완료 전(PICKING)은 shippedQuantity가 아직 0이라 할당 수량을 쓴다.
@@ -87,13 +78,20 @@ public class HqDashboardQueryPersistenceAdapter implements HqDashboardQueryRepos
 
     @Override
     public InventoryTotals findInventoryTotals(LocalDate expiringOnOrBefore) {
-        // 로트 상태가 우선이라 한 재고가 두 분류에 겹쳐 잡히지 않는다(불량은 격리·폐기·만료 로트 밖에서만 센다).
-        Long totalQuantity = onHandSum(SOUND_STOCK);
-        Long quarantinedQuantity = onHandSum("l.status = " + LOT_STATUS + "QUARANTINED");
-        Long disposedQuantity = onHandSum("l.status = " + LOT_STATUS + "DISPOSED");
-        Long expiredQuantity = onHandSum("l.status = " + LOT_STATUS + "EXPIRED");
-        Long defectiveQuantity = onHandSum("l.status not in (" + EXCLUDED_LOT_STATUSES + ")"
-                + " and il.qualityStatus = " + QUALITY_STATUS + "DEFECTIVE");
+        // SKU×창고 합계(ADR-043)에서 읽는다. 로트 상태가 우선이라 한 재고가 두 분류에 겹쳐 잡히지 않고,
+        // 불량은 격리·폐기·만료 로트 밖의 품질 불량이므로 총량에서 나머지 분류를 빼서 구한다.
+        Object[] sums = entityManager.createQuery("""
+                select coalesce(sum(s.totalQuantity), 0L), coalesce(sum(s.soundQuantity), 0L),
+                       coalesce(sum(s.quarantinedQuantity), 0L), coalesce(sum(s.disposedQuantity), 0L),
+                       coalesce(sum(s.expiredQuantity), 0L)
+                from InventorySkuSummaryJpaEntity s
+                """, Object[].class).getSingleResult();
+        Long totalQuantity = longOf(sums[1]);
+        Long quarantinedQuantity = longOf(sums[2]);
+        Long disposedQuantity = longOf(sums[3]);
+        Long expiredQuantity = longOf(sums[4]);
+        Long defectiveQuantity = longOf(sums[0]) - totalQuantity - quarantinedQuantity - disposedQuantity
+                - expiredQuantity;
         Long activeSkuCount = count("select count(s) from ProductSkuJpaEntity s where s.status = "
                 + PRODUCT_STATUS + "ACTIVE");
         Long expiringLotCount = entityManager.createQuery("""
@@ -109,32 +107,25 @@ public class HqDashboardQueryPersistenceAdapter implements HqDashboardQueryRepos
                 defectiveQuantity, activeSkuCount, countLowStockSkusAcrossWarehouses(), expiringLotCount);
     }
 
-    private Long onHandSum(String condition) {
-        return count("select coalesce(sum(il.onHandQuantity), 0L) from InventoryLotJpaEntity il"
-                + " join LotJpaEntity l on l.lotId = il.lotId where " + condition);
-    }
-
     @Override
     public FlowCount findInboundCompleted(YearMonth month, Long warehouseId) {
-        String jpql = "select count(distinct i.inboundId), coalesce(sum(il.receivedQuantity), 0L) " + INBOUND_FROM
-                + "where i.status = " + INBOUND_STATUS + "COMPLETED"
-                + " and i.receivedAt >= :from and i.receivedAt < :to" + warehouseFilter("i.warehouseId", warehouseId);
-        return flowCount(jpql, month, warehouseId);
+        return completedCount("select coalesce(sum(s.inboundCount), 0L), coalesce(sum(s.receivedQuantity), 0L)"
+                + " from InboundMonthlySummaryJpaEntity s where s.monthStart = :month"
+                + warehouseFilter("s.warehouseId", warehouseId), month, warehouseId);
     }
 
     @Override
     public FlowCount findInboundInProgress(Long warehouseId) {
         String jpql = "select count(distinct i.inboundId), coalesce(sum(il.receivedQuantity), 0L) " + INBOUND_FROM
                 + "where i.status = " + INBOUND_STATUS + "INSPECTING" + warehouseFilter("i.warehouseId", warehouseId);
-        return flowCount(jpql, null, warehouseId);
+        return flowCount(jpql, warehouseId);
     }
 
     @Override
     public FlowCount findOutboundCompleted(YearMonth month, Long warehouseId) {
-        String jpql = "select count(distinct o.outboundId), coalesce(sum(" + OUTBOUND_QUANTITY + "), 0L) "
-                + OUTBOUND_FROM + "where o.status = " + OUTBOUND_STATUS + "DELIVERED"
-                + " and o.deliveredAt >= :from and o.deliveredAt < :to" + warehouseFilter("so.warehouseId", warehouseId);
-        return flowCount(jpql, month, warehouseId);
+        return completedCount("select coalesce(sum(s.outboundCount), 0L), coalesce(sum(s.shippedQuantity), 0L)"
+                + " from OutboundMonthlySummaryJpaEntity s where s.monthStart = :month"
+                + warehouseFilter("s.warehouseId", warehouseId), month, warehouseId);
     }
 
     @Override
@@ -142,7 +133,7 @@ public class HqDashboardQueryPersistenceAdapter implements HqDashboardQueryRepos
         String jpql = "select count(distinct o.outboundId), coalesce(sum(" + OUTBOUND_QUANTITY + "), 0L) "
                 + OUTBOUND_FROM + "where o.status in (" + OUTBOUND_IN_PROGRESS + ")"
                 + warehouseFilter("so.warehouseId", warehouseId);
-        return flowCount(jpql, null, warehouseId);
+        return flowCount(jpql, warehouseId);
     }
 
     @Override
@@ -171,24 +162,22 @@ public class HqDashboardQueryPersistenceAdapter implements HqDashboardQueryRepos
 
         Map<Long, Long> inventoryByWarehouse = new HashMap<>();
         for (Object[] row : entityManager.createQuery("""
-                select ws.warehouseId, coalesce(sum(il.onHandQuantity), 0L)
-                from InventoryLotJpaEntity il
-                join LotJpaEntity l on l.lotId = il.lotId
-                join WarehouseSectionJpaEntity ws on ws.sectionId = il.sectionId
-                where %s
-                group by ws.warehouseId
-                """.formatted(SOUND_STOCK), Object[].class).getResultList()) {
+                select s.warehouseId, coalesce(sum(s.soundQuantity), 0L)
+                from InventorySkuSummaryJpaEntity s
+                group by s.warehouseId
+                """, Object[].class).getResultList()) {
             inventoryByWarehouse.put(longOf(row[0]), longOf(row[1]));
         }
 
-        Map<Long, long[]> inbound = flowByWarehouse("select i.warehouseId, i.status, coalesce(sum(il.receivedQuantity), 0L) "
-                + INBOUND_FROM + "where (i.status = " + INBOUND_STATUS + "COMPLETED"
-                + " and i.receivedAt >= :from and i.receivedAt < :to) or i.status = " + INBOUND_STATUS + "INSPECTING"
-                + " group by i.warehouseId, i.status", month);
-        Map<Long, long[]> outbound = flowByWarehouse("select so.warehouseId, o.status, coalesce(sum("
-                + OUTBOUND_QUANTITY + "), 0L) " + OUTBOUND_FROM + "where (o.status = " + OUTBOUND_STATUS + "DELIVERED"
-                + " and o.deliveredAt >= :from and o.deliveredAt < :to) or o.status in (" + OUTBOUND_IN_PROGRESS + ")"
-                + " group by so.warehouseId, o.status", month);
+        Map<Long, Long> inboundCompleted = sumByWarehouse("select s.warehouseId, s.receivedQuantity"
+                + " from InboundMonthlySummaryJpaEntity s where s.monthStart = :month", month);
+        Map<Long, Long> inboundInProgress = sumByWarehouse("select i.warehouseId, coalesce(sum(il.receivedQuantity), 0L) "
+                + INBOUND_FROM + "where i.status = " + INBOUND_STATUS + "INSPECTING group by i.warehouseId", null);
+        Map<Long, Long> outboundCompleted = sumByWarehouse("select s.warehouseId, s.shippedQuantity"
+                + " from OutboundMonthlySummaryJpaEntity s where s.monthStart = :month", month);
+        Map<Long, Long> outboundInProgress = sumByWarehouse("select so.warehouseId, coalesce(sum("
+                + OUTBOUND_QUANTITY + "), 0L) " + OUTBOUND_FROM + "where o.status in (" + OUTBOUND_IN_PROGRESS + ")"
+                + " group by so.warehouseId", null);
 
         Map<Long, Long> lowStockByWarehouse = countLowStockSkusByWarehouse();
         List<WarehouseDashboardRow> result = new ArrayList<>();
@@ -197,8 +186,10 @@ public class HqDashboardQueryPersistenceAdapter implements HqDashboardQueryRepos
             result.add(new WarehouseDashboardRow(warehouseId, (String) row[1],
                     inventoryByWarehouse.getOrDefault(warehouseId, 0L),
                     lowStockByWarehouse.getOrDefault(warehouseId, 0L),
-                    toQuantity(inbound.get(warehouseId)),
-                    toQuantity(outbound.get(warehouseId))));
+                    new WarehouseFlowQuantity(inboundCompleted.getOrDefault(warehouseId, 0L),
+                            inboundInProgress.getOrDefault(warehouseId, 0L)),
+                    new WarehouseFlowQuantity(outboundCompleted.getOrDefault(warehouseId, 0L),
+                            outboundInProgress.getOrDefault(warehouseId, 0L))));
         }
         return result;
     }
@@ -206,16 +197,12 @@ public class HqDashboardQueryPersistenceAdapter implements HqDashboardQueryRepos
     @Override
     public List<MonthlyFlow> findMonthlyCompleted(YearMonth from, YearMonth to, Long warehouseId) {
         Map<YearMonth, long[]> byMonth = new TreeMap<>();
-        accumulateMonthly(byMonth, 0, "select year(i.receivedAt), month(i.receivedAt), "
-                + "coalesce(sum(il.receivedQuantity), 0L) " + INBOUND_FROM + "where i.status = "
-                + INBOUND_STATUS + "COMPLETED and i.receivedAt >= :from and i.receivedAt < :to"
-                + warehouseFilter("i.warehouseId", warehouseId)
-                + " group by year(i.receivedAt), month(i.receivedAt)", from, to, warehouseId);
-        accumulateMonthly(byMonth, 1, "select year(o.deliveredAt), month(o.deliveredAt), coalesce(sum("
-                + OUTBOUND_QUANTITY + "), 0L) " + OUTBOUND_FROM + "where o.status = " + OUTBOUND_STATUS
-                + "DELIVERED and o.deliveredAt >= :from and o.deliveredAt < :to"
-                + warehouseFilter("so.warehouseId", warehouseId)
-                + " group by year(o.deliveredAt), month(o.deliveredAt)", from, to, warehouseId);
+        accumulateMonthly(byMonth, 0, "select s.monthStart, sum(s.receivedQuantity) from InboundMonthlySummaryJpaEntity s"
+                + " where s.monthStart >= :from and s.monthStart <= :to" + warehouseFilter("s.warehouseId", warehouseId)
+                + " group by s.monthStart", from, to, warehouseId);
+        accumulateMonthly(byMonth, 1, "select s.monthStart, sum(s.shippedQuantity) from OutboundMonthlySummaryJpaEntity s"
+                + " where s.monthStart >= :from and s.monthStart <= :to" + warehouseFilter("s.warehouseId", warehouseId)
+                + " group by s.monthStart", from, to, warehouseId);
         List<MonthlyFlow> result = new ArrayList<>();
         byMonth.forEach((month, quantities) ->
                 result.add(new MonthlyFlow(month, quantities[0], quantities[1], null, null)));
@@ -254,39 +241,47 @@ public class HqDashboardQueryPersistenceAdapter implements HqDashboardQueryRepos
         return longOf(entityManager.createQuery(jpql, Long.class).getSingleResult());
     }
 
-    private FlowCount flowCount(String jpql, YearMonth month, Long warehouseId) {
+    private FlowCount flowCount(String jpql, Long warehouseId) {
         TypedQuery<Object[]> query = entityManager.createQuery(jpql, Object[].class);
-        if (month != null) {
-            query.setParameter("from", start(month)).setParameter("to", end(month));
-        }
         bindWarehouse(query, warehouseId);
         Object[] row = query.getSingleResult();
         return new FlowCount(longOf(row[0]), longOf(row[1]));
     }
 
-    /** 창고별 (완료, 진행중) 수량. 쿼리는 (창고 ID, 상태, 수량)을 돌려줘야 한다. */
-    private Map<Long, long[]> flowByWarehouse(String jpql, YearMonth month) {
-        Map<Long, long[]> byWarehouse = new HashMap<>();
-        for (Object[] row : entityManager.createQuery(jpql, Object[].class)
-                .setParameter("from", start(month))
-                .setParameter("to", end(month))
-                .getResultList()) {
-            String status = ((Enum<?>) row[1]).name();
-            long[] quantities = byWarehouse.computeIfAbsent(longOf(row[0]), k -> new long[2]);
-            quantities[status.equals("COMPLETED") || status.equals("DELIVERED") ? 0 : 1] += longOf(row[2]);
+    /**
+     * 월×창고 합계(ADR-042)에서 완료 건수·수량을 읽는다. 쿼리는 (건수 합, 수량 합)을 돌려줘야 한다.
+     * 완료 건은 완료 시각이 속한 달의 행에 더해져 있으므로 월 범위 조건이 필요 없다.
+     */
+    private FlowCount completedCount(String jpql, YearMonth month, Long warehouseId) {
+        TypedQuery<Object[]> query = entityManager.createQuery(jpql, Object[].class)
+                .setParameter("month", month.atDay(1));
+        bindWarehouse(query, warehouseId);
+        Object[] row = query.getSingleResult();
+        return new FlowCount(longOf(row[0]), longOf(row[1]));
+    }
+
+    /** 창고별 수량. 쿼리는 (창고 ID, 수량)을 돌려줘야 하고, {@code month}가 있으면 :month에 그 달 1일을 건다. */
+    private Map<Long, Long> sumByWarehouse(String jpql, YearMonth month) {
+        TypedQuery<Object[]> query = entityManager.createQuery(jpql, Object[].class);
+        if (month != null) {
+            query.setParameter("month", month.atDay(1));
+        }
+        Map<Long, Long> byWarehouse = new HashMap<>();
+        for (Object[] row : query.getResultList()) {
+            byWarehouse.merge(longOf(row[0]), longOf(row[1]), Long::sum);
         }
         return byWarehouse;
     }
 
+    /** 월별 수량을 {@code index} 자리에 쌓는다. 쿼리는 (그 달 1일, 수량)을 돌려줘야 한다. */
     private void accumulateMonthly(Map<YearMonth, long[]> byMonth, int index, String jpql,
                                    YearMonth from, YearMonth to, Long warehouseId) {
         TypedQuery<Object[]> query = entityManager.createQuery(jpql, Object[].class)
-                .setParameter("from", start(from))
-                .setParameter("to", end(to));
+                .setParameter("from", from.atDay(1))
+                .setParameter("to", to.atDay(1));
         bindWarehouse(query, warehouseId);
         for (Object[] row : query.getResultList()) {
-            YearMonth month = YearMonth.of(((Number) row[0]).intValue(), ((Number) row[1]).intValue());
-            byMonth.computeIfAbsent(month, k -> new long[2])[index] += longOf(row[2]);
+            byMonth.computeIfAbsent(YearMonth.from((LocalDate) row[0]), k -> new long[2])[index] += longOf(row[1]);
         }
     }
 
@@ -327,12 +322,6 @@ public class HqDashboardQueryPersistenceAdapter implements HqDashboardQueryRepos
         if (warehouseId != null) {
             query.setParameter("warehouseId", warehouseId);
         }
-    }
-
-    private static WarehouseFlowQuantity toQuantity(long[] quantities) {
-        return quantities == null
-                ? new WarehouseFlowQuantity(0L, 0L)
-                : new WarehouseFlowQuantity(quantities[0], quantities[1]);
     }
 
     private static LocalDateTime start(YearMonth month) {

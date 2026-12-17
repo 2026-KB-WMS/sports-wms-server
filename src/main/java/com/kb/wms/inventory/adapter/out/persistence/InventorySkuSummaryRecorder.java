@@ -9,6 +9,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import com.kb.wms.inventory.domain.enums.LotStatus;
 import com.kb.wms.inventory.domain.enums.QualityStatus;
 
 import jakarta.persistence.EntityManager;
@@ -33,13 +34,16 @@ public class InventorySkuSummaryRecorder {
     private static final String UPDATE = """
             update inventory_sku_summary
             set total_quantity = total_quantity + ?, available_quantity = available_quantity + ?,
-                allocated_quantity = allocated_quantity + ?, defective_quantity = defective_quantity + ?
+                allocated_quantity = allocated_quantity + ?, defective_quantity = defective_quantity + ?,
+                sound_quantity = sound_quantity + ?, quarantined_quantity = quarantined_quantity + ?,
+                disposed_quantity = disposed_quantity + ?, expired_quantity = expired_quantity + ?
             where sku_id = ? and warehouse_id = ?""";
 
     private static final String INSERT = """
             insert into inventory_sku_summary
-                (sku_id, warehouse_id, total_quantity, available_quantity, allocated_quantity, defective_quantity)
-            values (?, ?, ?, ?, ?, ?)""";
+                (sku_id, warehouse_id, total_quantity, available_quantity, allocated_quantity, defective_quantity,
+                 sound_quantity, quarantined_quantity, disposed_quantity, expired_quantity)
+            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""";
 
     private static final String SECTION_UPDATE = """
             update inventory_section_summary
@@ -56,12 +60,21 @@ public class InventorySkuSummaryRecorder {
     private final EntityManager entityManager;
     private final InventoryLowStockRecorder lowStockRecorder;
 
-    /** 재고 행 하나가 합계에 보태는 값. 가용은 품질·로트 상태가 모두 AVAILABLE일 때만 센다(조회 쿼리와 같은 기준). */
-    public static Delta contribution(long onHand, long allocated, QualityStatus quality, boolean lotAvailable) {
+    /**
+     * 재고 행 하나가 합계에 보태는 값. 가용은 품질·로트 상태가 모두 AVAILABLE일 때만 센다(조회 쿼리와 같은 기준).
+     * 정상·격리·폐기·만료는 SKU×창고 합계에만 있는 보유 수량 분류다(ADR-043): 로트 상태가 우선이고, 가용 로트 중
+     * 품질 가용인 보유 수량이 정상이다. 그래서 가용 로트의 불량은 총 - 정상 - 격리 - 폐기 - 만료로 구한다.
+     */
+    public static Delta contribution(long onHand, long allocated, QualityStatus quality, LotStatus lotStatus) {
+        boolean lotAvailable = lotStatus == LotStatus.AVAILABLE;
         return new Delta(onHand,
                 quality == QualityStatus.AVAILABLE && lotAvailable ? onHand - allocated : 0,
                 allocated,
-                quality == QualityStatus.DEFECTIVE ? onHand : 0);
+                quality == QualityStatus.DEFECTIVE ? onHand : 0,
+                quality == QualityStatus.AVAILABLE && lotAvailable ? onHand : 0,
+                lotStatus == LotStatus.QUARANTINED ? onHand : 0,
+                lotStatus == LotStatus.DISPOSED ? onHand : 0,
+                lotStatus == LotStatus.EXPIRED ? onHand : 0);
     }
 
     /**
@@ -135,7 +148,7 @@ public class InventorySkuSummaryRecorder {
         }
         try {
             jdbcTemplate.update(INSERT, key.skuId(), key.warehouseId(), d.total(), d.available(), d.allocated(),
-                    d.defective());
+                    d.defective(), d.sound(), d.quarantined(), d.disposed(), d.expired());
         } catch (DuplicateKeyException e) {
             // 같은 (SKU, 창고)의 첫 재고가 다른 트랜잭션에서 동시에 생겨 그쪽이 먼저 행을 만들었다.
             update(key, d);
@@ -144,7 +157,7 @@ public class InventorySkuSummaryRecorder {
 
     private int update(Key key, Delta d) {
         return jdbcTemplate.update(UPDATE, d.total(), d.available(), d.allocated(), d.defective(),
-                key.skuId(), key.warehouseId());
+                d.sound(), d.quarantined(), d.disposed(), d.expired(), key.skuId(), key.warehouseId());
     }
 
     private void applySection(SectionKey key, Delta d) {
@@ -185,20 +198,25 @@ public class InventorySkuSummaryRecorder {
         }
     }
 
-    public record Delta(long total, long available, long allocated, long defective) {
+    /** 합계 차이. 정상·격리·폐기·만료는 SKU×창고 합계에만 반영하고 구역 합계는 앞의 네 값만 쓴다. */
+    public record Delta(long total, long available, long allocated, long defective,
+                        long sound, long quarantined, long disposed, long expired) {
 
         public Delta minus(Delta o) {
             return new Delta(total - o.total, available - o.available, allocated - o.allocated,
-                    defective - o.defective);
+                    defective - o.defective, sound - o.sound, quarantined - o.quarantined,
+                    disposed - o.disposed, expired - o.expired);
         }
 
         Delta plus(Delta o) {
             return new Delta(total + o.total, available + o.available, allocated + o.allocated,
-                    defective + o.defective);
+                    defective + o.defective, sound + o.sound, quarantined + o.quarantined,
+                    disposed + o.disposed, expired + o.expired);
         }
 
         boolean isZero() {
-            return total == 0 && available == 0 && allocated == 0 && defective == 0;
+            return total == 0 && available == 0 && allocated == 0 && defective == 0
+                    && sound == 0 && quarantined == 0 && disposed == 0 && expired == 0;
         }
     }
 }

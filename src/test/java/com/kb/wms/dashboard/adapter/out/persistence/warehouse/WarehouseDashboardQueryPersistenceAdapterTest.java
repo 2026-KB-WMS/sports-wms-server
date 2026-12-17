@@ -202,7 +202,7 @@ class WarehouseDashboardQueryPersistenceAdapterTest {
         LotJpaEntity lot = em.find(LotJpaEntity.class, lotId);
         Long warehouseId = em.find(WarehouseSectionJpaEntity.class, sectionId).getWarehouseId();
         summaryRecorder.add(lot.getSkuId(), warehouseId, sectionId, InventorySkuSummaryRecorder.contribution(
-                onHand, allocated, quality, lot.getStatus() == LotStatus.AVAILABLE), true);
+                onHand, allocated, quality, lot.getStatus()), true);
     }
 
     private Long warehouse(String code) {
