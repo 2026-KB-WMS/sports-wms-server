@@ -88,7 +88,7 @@ class OutboundPersistenceAdapterTest {
     private Outbound outbound(String no, Long storeOrderId, Long... allocationIds) {
         Outbound saved = outboundRepository.save(Outbound.create(no, storeOrderId, null));
         outboundRepository.saveLines(java.util.Arrays.stream(allocationIds)
-                .map(id -> OutboundLine.create(saved.getOutboundId(), id))
+                .map(id -> OutboundLine.create(saved.getOutboundId(), id, 1L))
                 .toList());
         return saved;
     }

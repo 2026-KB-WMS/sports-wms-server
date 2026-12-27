@@ -432,7 +432,7 @@ class StockAllocationServiceIntegrationTest {
         StockAllocateResult allocated = useCase.allocate(new StockAllocateCommand(order, USER), HQ);
         Long id = allocated.items().get(0).allocationId();
         Outbound outbound = outboundRepository.save(Outbound.create("OB-20261005-0001", order, null));
-        outboundRepository.saveLines(List.of(OutboundLine.create(outbound.getOutboundId(), id)));
+        outboundRepository.saveLines(List.of(OutboundLine.create(outbound.getOutboundId(), id, skuA)));
 
         assertThatThrownBy(() -> useCase.release(new StockAllocationReleaseCommand(id, "사유", USER), HQ))
                 .satisfies(e -> assertThat(errorCodeOf(e)).isEqualTo("ALLOCATION_IN_OUTBOUND"));
@@ -471,7 +471,7 @@ class StockAllocationServiceIntegrationTest {
         Long linked = allocated.items().get(0).allocationId();
         Long free = allocated.items().get(1).allocationId();
         Outbound outbound = outboundRepository.save(Outbound.create("OB-20261005-0001", order, null));
-        outboundRepository.saveLines(List.of(OutboundLine.create(outbound.getOutboundId(), linked)));
+        outboundRepository.saveLines(List.of(OutboundLine.create(outbound.getOutboundId(), linked, skuA)));
 
         StockAllocationDetail linkedDetail = useCase.getAllocation(linked, HQ);
         StockAllocationDetail freeDetail = useCase.getAllocation(free, HQ);

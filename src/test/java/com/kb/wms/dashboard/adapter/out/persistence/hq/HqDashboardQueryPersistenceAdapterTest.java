@@ -419,7 +419,7 @@ class HqDashboardQueryPersistenceAdapterTest {
                 .deliveredAt(deliveredAt).build();
         em.persist(outbound);
         em.persist(OutboundLineJpaEntity.builder()
-                .outboundId(outbound.getOutboundId()).allocationId(allocation.getAllocationId())
+                .outboundId(outbound.getOutboundId()).allocationId(allocation.getAllocationId()).skuId(skuId)
                 .shippedQuantity(shippedQuantity).build());
         // 배송 완료 서비스가 하는 것처럼 월×창고 합계에 더한다(ADR-042)
         if (status == OutboundStatus.DELIVERED) {

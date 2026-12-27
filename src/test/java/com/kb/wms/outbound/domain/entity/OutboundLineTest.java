@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test;
 class OutboundLineTest {
 
     private OutboundLine newLine() {
-        return OutboundLine.create(1L, 2L);
+        return OutboundLine.create(1L, 2L, 3L);
     }
 
     @Test
@@ -25,9 +25,10 @@ class OutboundLineTest {
     }
 
     @Test
-    @DisplayName("할당이 없으면 생성 실패")
+    @DisplayName("할당이나 SKU가 없으면 생성 실패")
     void createInvalid() {
-        assertThatThrownBy(() -> OutboundLine.create(1L, null)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> OutboundLine.create(1L, null, 3L)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> OutboundLine.create(1L, 2L, null)).isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test

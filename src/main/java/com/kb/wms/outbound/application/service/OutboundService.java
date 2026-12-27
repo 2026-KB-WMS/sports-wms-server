@@ -2,6 +2,7 @@ package com.kb.wms.outbound.application.service;
 
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -93,7 +94,8 @@ public class OutboundService implements OutboundUseCase {
                     "배정된 발주만 출고를 만들 수 있습니다. 현재 상태: " + order.state());
         }
 
-        List<StockAllocation> allocations = selectAllocations(order.storeOrderId(), command.skuIds(),
+        List<LineView> orderLines = storeOrderPort.getLines(order.storeOrderId());
+        List<StockAllocation> allocations = selectAllocations(orderLines, command.skuIds(),
                 stockAllocationRepository.findUnlinkedAllocatedByStoreOrderIdForUpdate(order.storeOrderId()));
         if (allocations.isEmpty()) {
             throw new BusinessException(OutboundErrorCode.NO_ALLOCATION);
@@ -101,8 +103,11 @@ public class OutboundService implements OutboundUseCase {
 
         Outbound outbound = outboundRepository.save(
                 Outbound.create(documentNoIssuer.issue(DocumentNoType.OUTBOUND), order.storeOrderId(), note));
+        Map<Long, Long> skuIdByLineId = orderLines.stream()
+                .collect(Collectors.toMap(LineView::storeOrderLineId, LineView::skuId));
         outboundRepository.saveLines(allocations.stream()
-                .map(a -> OutboundLine.create(outbound.getOutboundId(), a.getAllocationId()))
+                .map(a -> OutboundLine.create(outbound.getOutboundId(), a.getAllocationId(),
+                        skuIdByLineId.get(a.getStoreOrderLineId())))
                 .toList());
         statusHistoryUseCase.record(OutboundHistoryEntityType.OUTBOUND.name(), outbound.getOutboundId(),
                 null, OutboundStatus.READY.name(), null, command.userId());
@@ -116,7 +121,7 @@ public class OutboundService implements OutboundUseCase {
      * 요청한 SKU의 할당만 고른다. skuIds가 null이면 연결되지 않은 할당 전부다.
      * 할당은 발주 항목(storeOrderLineId)을 가리키고, 한 발주 안에서 SKU는 중복될 수 없어 SKU로 항목이 정해진다.
      */
-    private List<StockAllocation> selectAllocations(Long storeOrderId, List<Long> skuIds,
+    private List<StockAllocation> selectAllocations(List<LineView> lines, List<Long> skuIds,
                                                     List<StockAllocation> allocations) {
         if (skuIds == null) {
             return allocations;
@@ -125,7 +130,6 @@ public class OutboundService implements OutboundUseCase {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR, "출고에 묶을 SKU를 하나 이상 지정해주세요.");
         }
         Set<Long> requested = new HashSet<>(skuIds);
-        List<LineView> lines = storeOrderPort.getLines(storeOrderId);
         Set<Long> inOrder = lines.stream().map(LineView::skuId).collect(Collectors.toSet());
         List<Long> unknown = requested.stream().filter(id -> !inOrder.contains(id)).sorted().toList();
         if (!unknown.isEmpty()) {

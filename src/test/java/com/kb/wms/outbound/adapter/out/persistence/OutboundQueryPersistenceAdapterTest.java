@@ -199,7 +199,7 @@ class OutboundQueryPersistenceAdapterTest {
     private Outbound outbound(String no, Long orderId, Long... allocationIds) {
         Outbound saved = outboundRepository.save(Outbound.create(no, orderId, "메모"));
         outboundRepository.saveLines(java.util.Arrays.stream(allocationIds)
-                .map(id -> OutboundLine.create(saved.getOutboundId(), id)).toList());
+                .map(id -> OutboundLine.create(saved.getOutboundId(), id, 1L)).toList());
         return saved;
     }
 
