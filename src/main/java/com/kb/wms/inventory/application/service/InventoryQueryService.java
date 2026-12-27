@@ -7,8 +7,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.kb.wms.common.paging.CursorCondition;
 import com.kb.wms.common.paging.CursorResult;
-import com.kb.wms.common.paging.PageCondition;
-import com.kb.wms.common.paging.PageResult;
 import com.kb.wms.common.paging.PeriodRequirement;
 import com.kb.wms.common.security.AuthenticatedUser;
 import com.kb.wms.common.exception.BusinessException;
@@ -115,8 +113,8 @@ public class InventoryQueryService implements InventoryQueryUseCase {
     }
 
     @Override
-    public PageResult<InventoryTransactionView> getTransactions(InventoryTransactionSearchCondition condition,
-                                                                PageCondition page, AuthenticatedUser actor) {
+    public CursorResult<InventoryTransactionView> getTransactions(InventoryTransactionSearchCondition condition,
+                                                                  CursorCondition cursor, AuthenticatedUser actor) {
         List<Long> scope = scopeOf(actor, condition.warehouseId(), condition.sectionId());
         validatePeriod(condition);
         // 재고 로트·로트·SKU·참조 문서로 이미 좁힌 조회는 기간 없이 허용한다.
@@ -134,7 +132,7 @@ public class InventoryQueryService implements InventoryQueryUseCase {
         return inventoryQueryRepository.findTransactions(new InventoryTransactionSearchCondition(
                 condition.inventoryLotId(), condition.warehouseId(), condition.sectionId(), condition.skuId(),
                 condition.lotId(), condition.transactionType(), condition.referenceType(), condition.referenceId(),
-                condition.createdFrom(), condition.createdTo(), scope), page);
+                condition.createdFrom(), condition.createdTo(), scope), cursor);
     }
 
     @Override

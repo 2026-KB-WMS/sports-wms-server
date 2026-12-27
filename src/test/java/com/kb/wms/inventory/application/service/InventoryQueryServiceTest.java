@@ -21,9 +21,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import com.kb.wms.common.paging.TestPages;
 import com.kb.wms.common.paging.SortDirection;
-import com.kb.wms.common.paging.PageResult;
 import com.kb.wms.common.paging.CursorCondition;
-import com.kb.wms.common.paging.PageCondition;
 import com.kb.wms.common.exception.BusinessException;
 import com.kb.wms.common.exception.ErrorCode;
 import com.kb.wms.common.security.AuthenticatedUser;
@@ -52,7 +50,7 @@ class InventoryQueryServiceTest {
 
     private static final CursorCondition SKU_PAGE = TestPages.firstCursor(TestPages.order("s.skuCode", SortDirection.ASC), TestPages.order("s.skuId", SortDirection.ASC));
 
-    private static final PageCondition TX_PAGE = TestPages.firstPage(TestPages.order("t.createdAt", SortDirection.DESC), TestPages.order("t.transactionId", SortDirection.DESC));
+    private static final CursorCondition TX_PAGE = TestPages.firstCursor(TestPages.order("t.createdAt", SortDirection.DESC), TestPages.order("t.transactionId", SortDirection.DESC));
 
     private static final AuthenticatedUser HQ = new AuthenticatedUser(1L, UserRole.HQ_ADMIN, List.of(), List.of());
 
@@ -183,7 +181,7 @@ class InventoryQueryServiceTest {
         LocalDateTime from = LocalDateTime.of(2026, 10, 1, 0, 0);
         InventoryTransactionSearchCondition thirtyDays = InventoryTransactionSearchCondition.unscoped(
                 null, null, null, null, null, null, null, null, from, from.plusDays(30));
-        when(inventoryQueryRepository.findTransactions(thirtyDays, TX_PAGE)).thenReturn(TestPages.resultOf(List.of()));
+        when(inventoryQueryRepository.findTransactions(thirtyDays, TX_PAGE)).thenReturn(TestPages.cursorResultOf(List.of()));
 
         inventoryQueryService.getTransactions(thirtyDays, TX_PAGE, HQ);
 
@@ -252,7 +250,7 @@ class InventoryQueryServiceTest {
         when(inventoryQueryRepository.findLotViews(new InventoryLotSearchCondition(
                 null, null, null, null, null, null, null, scope))).thenReturn(List.of());
         when(inventoryQueryRepository.findTransactions(new InventoryTransactionSearchCondition(
-                null, null, null, null, null, null, null, null, P_FROM, P_TO, scope), TX_PAGE)).thenReturn(TestPages.resultOf(List.of()));
+                null, null, null, null, null, null, null, null, P_FROM, P_TO, scope), TX_PAGE)).thenReturn(TestPages.cursorResultOf(List.of()));
 
         inventoryQueryService.getInventories(InventorySearchCondition.unscoped(null, null, null), SKU_PAGE, manager);
         inventoryQueryService.getInventoriesByLot(

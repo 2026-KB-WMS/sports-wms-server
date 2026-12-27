@@ -7,14 +7,14 @@ import com.kb.wms.common.exception.ErrorCode;
 
 /**
  * 시간이 있는 기록 목록(입고·출고·할당·발주·재고 이력)의 기간 조건 검사 (ADR-032).
- * 기간을 좁혀야 전체 건수 쿼리가 인덱스 범위 스캔으로 끝난다.
+ * 기간을 좁혀야 읽는 행이 기간 컬럼의 인덱스 범위로 제한된다.
  */
 public final class PeriodRequirement {
 
     /** 업무 문서 목록의 최대 조회 기간(일) */
     public static final int DOCUMENT_MAX_DAYS = 92;
 
-    /** 재고 이력 목록의 최대 조회 기간(일). 30일은 건수 계산이 약 2초라 기준을 넘는 상태로 허용한다(#399). */
+    /** 재고 이력 목록의 최대 조회 기간(일). 화면의 최근 30일 조회에 맞춘 값이다(#399). */
     public static final int TRANSACTION_MAX_DAYS = 30;
 
     private PeriodRequirement() {

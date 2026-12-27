@@ -20,8 +20,6 @@ import com.kb.wms.inventory.adapter.out.persistence.InventorySkuSummaryRecorder;
 import com.kb.wms.common.paging.CursorCondition;
 import com.kb.wms.common.paging.TestPages;
 import com.kb.wms.common.paging.SortDirection;
-import com.kb.wms.common.paging.PageResult;
-import com.kb.wms.common.paging.PageCondition;
 import com.kb.wms.common.exception.BusinessException;
 import com.kb.wms.common.security.AuthenticatedUser;
 import com.kb.wms.common.security.UserRole;
@@ -78,7 +76,7 @@ class InventoryServiceIntegrationTest {
 
     private static final CursorCondition SKU_PAGE = TestPages.firstCursor(TestPages.order("s.skuCode", SortDirection.ASC), TestPages.order("s.skuId", SortDirection.ASC));
 
-    private static final PageCondition TX_PAGE = TestPages.firstPage(TestPages.order("t.createdAt", SortDirection.DESC), TestPages.order("t.transactionId", SortDirection.DESC));
+    private static final CursorCondition TX_PAGE = TestPages.firstCursor(TestPages.order("t.createdAt", SortDirection.DESC), TestPages.order("t.transactionId", SortDirection.DESC));
 
     private static final AuthenticatedUser HQ = new AuthenticatedUser(1L, UserRole.HQ_ADMIN, List.of(), List.of());
 

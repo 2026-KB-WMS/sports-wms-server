@@ -1,7 +1,7 @@
 # Inventory API 명세
 
 > 기준은 레포. 2026-10-02 Notion(최종 수정 2026-09-24)에서 이전. 공통 규칙은 [conventions.md](conventions.md) 참고.
-> Base path: `/api/v1/inventory`, `/api/v1/lots`. 목록 API 중 `/inventory/transactions`는 `page`·`size`·`sort`와 `data.pageInfo`를 지원하고, `GET /inventory`(#417), `/inventory/by-section`(#419), `/inventory/by-lot`(#407), `/inventory/low-stock`(#427)과 `/lots`(#413)는 커서 페이징(`size`·`sort`·`cursor`와 `data.cursorInfo`)이다. `/inventory/{inventoryId}/transactions`는 페이징 없음(`data.items`/`items[]`만). 404는 도메인별 코드 사용.
+> Base path: `/api/v1/inventory`, `/api/v1/lots`. 목록 API 중 `GET /inventory`(#417), `/inventory/by-section`(#419), `/inventory/by-lot`(#407), `/inventory/low-stock`(#427), `/inventory/transactions`(#442)와 `/lots`(#413)는 커서 페이징(`size`·`sort`·`cursor`와 `data.cursorInfo`)이다. `/inventory/{inventoryId}/transactions`는 페이징 없음(`data.items`/`items[]`만). 404는 도메인별 코드 사용.
 
 ## 구현 대비 메모
 
@@ -88,11 +88,11 @@
 
 ## GET /inventory/transactions — 전체 재고 이력 (P2)
 
-- Query: `warehouseId`, `sectionId`, `skuId`, `lotId`, `transactionType`, `referenceType`, `referenceId`(referenceType과 함께), `createdFrom`, `createdTo`(ISO-8601, 양 끝 포함: `>= createdFrom`, `<= createdTo`), `page`, `size`, `sort`. 응답은 `data.items`와 `data.pageInfo`([ADR-032](../adr/032-pagination-and-sorting.md), 공통 규칙은 [conventions.md](conventions.md)).
-- **기간 필수**: `createdFrom`와 `createdTo`를 모두 보내야 하고 범위는 최대 30일이다(`createdTo` > `createdFrom` + 30일이면 400 `VALIDATION_ERROR`, 2026-12-15 #399에서 7일 → 30일). 30일 조회는 총 건수 계산이 약 2초 걸린다. 면제: `skuId`, `lotId` 또는 `referenceId`를 지정한 경우. 총 건수 계산을 인덱스 범위 스캔으로 끝내기 위한 규칙이다([ADR-032](../adr/032-pagination-and-sorting.md)).
+- Query: `warehouseId`, `sectionId`, `skuId`, `lotId`, `transactionType`, `referenceType`, `referenceId`(referenceType과 함께), `createdFrom`, `createdTo`(ISO-8601, 양 끝 포함: `>= createdFrom`, `<= createdTo`), `size`, `sort`, `cursor`. **커서 페이징**이다(2026-12-27, #442): 응답은 `data.items`와 `data.cursorInfo`이고 전체 건수와 페이지 번호는 없다. 다음·이전 페이지는 `cursorInfo.nextCursor`·`prevCursor`를 `cursor`로 보낸다. `page`는 받지 않는다([ADR-032](../adr/032-pagination-and-sorting.md), 공통 규칙은 [conventions.md](conventions.md)).
+- **기간 필수**: `createdFrom`와 `createdTo`를 모두 보내야 하고 범위는 최대 30일이다(`createdTo` > `createdFrom` + 30일이면 400 `VALIDATION_ERROR`, 2026-12-15 #399에서 7일 → 30일). 면제: `skuId`, `lotId` 또는 `referenceId`를 지정한 경우. 읽는 행을 `created_at` 인덱스 범위로 제한하기 위한 규칙이다([ADR-032](../adr/032-pagination-and-sorting.md)).
 - 정렬: 기본은 `createdAt` 내림차순(같으면 `transactionId` 내림차순). `sort` 가능 필드: `createdAt`, `transactionType`, `quantityDelta`, `skuCode`, `sectionCode`, `lotNumber`, `referenceType`.
 - 응답 항목: `transactionId, inventoryLotId, warehouseId, sectionId, sectionCode, skuId, skuCode, lotId, lotNumber, transactionType, quantityDelta, beforeQuantity, afterQuantity, referenceType, referenceId, reason, createdBy, createdByName, createdAt`
-- 에러: 400(일시 형식, from>to, referenceId만 지정), 404(필터 대상 없음)
+- 에러: 400(일시 형식, from>to, referenceId만 지정, 읽을 수 없거나 다른 `sort`로 만든 `cursor`), 404(필터 대상 없음)
 - 이력은 삭제·수정 불가. 보유 수량이 바뀐 경우(입고·출고·조정)만 기록하며 할당/해제는 기록하지 않음(2026-09-24 확정, 출고 감사 요구 시 재검토). 원천 문서 없으면 `referenceId`=null.
 
 ## GET /inventory/{inventoryId} — 재고 상세 (P1)

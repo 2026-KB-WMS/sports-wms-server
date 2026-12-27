@@ -7,9 +7,7 @@ import com.kb.wms.common.paging.TestPages;
 import com.kb.wms.common.paging.SortDirection;
 import com.kb.wms.inventory.adapter.in.web.InventoryController;
 import com.kb.wms.common.paging.SortOrder;
-import com.kb.wms.common.paging.PageResult;
 import com.kb.wms.common.paging.CursorCondition;
-import com.kb.wms.common.paging.PageCondition;
 import com.kb.wms.auth.application.port.out.UserRepository;
 import com.kb.wms.auth.domain.entity.User;
 import com.kb.wms.common.security.UserRole;
@@ -371,25 +369,43 @@ class InventoryPersistenceAdapterTest {
     }
 
     @Test
-    @DisplayName("재고 이력은 페이지로 자르고 전체 건수를 세며, 수량 변화로 정렬한다")
-    void transactions_pagingAndSort() {
+    @DisplayName("재고 이력은 필터·정렬마다 커서로 앞뒤로 넘겨도 한 번에 읽은 순서와 같고, 조건에 맞는 행만 담는다")
+    void transactions_cursorWalkAndFilters() {
+        for (long before = 0; before < 3; before++) {
+            inventoryTransactionRepository.save(InventoryTransaction.record(
+                    invR1LotA, TransactionType.INBOUND, before, before + 10, ReferenceType.INBOUND, 6L, null, 5L));
+            inventoryTransactionRepository.save(InventoryTransaction.record(
+                    invR2LotB, TransactionType.INBOUND, before, before + 30 + before, ReferenceType.INBOUND, 7L, null, 5L));
+        }
         inventoryTransactionRepository.save(InventoryTransaction.record(
-                invR1LotA, TransactionType.INBOUND, 0, 100, ReferenceType.INBOUND, 6L, null, 5L));
-        inventoryTransactionRepository.save(InventoryTransaction.record(
-                invR2LotB, TransactionType.INBOUND, 0, 30, ReferenceType.INBOUND, 7L, null, 5L));
+                invR1LotA, TransactionType.ADJUSTMENT, 100, 97, ReferenceType.ADJUSTMENT, null, "실사 차이", 5L));
         entityManager.flush();
-        PageCondition byDelta = TestPages.firstPage(
-                TestPages.order("t.quantityDelta", SortDirection.DESC), TestPages.order("t.transactionId", SortDirection.DESC));
-        InventoryTransactionSearchCondition all = InventoryTransactionSearchCondition.unscoped(
-                null, null, null, null, null, null, null, null, null, null);
+        var lotA = inventoryLotRepository.findById(invR1LotA).orElseThrow();
 
-        var first = inventoryQueryRepository.findTransactions(all, new PageCondition(1, 1, byDelta.orders()));
-        var second = inventoryQueryRepository.findTransactions(all, new PageCondition(2, 1, byDelta.orders()));
+        // 전체, 창고, 담당 창고 범위, 구역, 로트, SKU 조건은 조인하는 테이블이 서로 다르다
+        assertTransactionWalk(7, null, null, null, null, null, null);
+        assertTransactionWalk(4, warehouse1, null, null, null, null, null);
+        assertTransactionWalk(3, null, null, null, null, null, List.of(warehouse2));
+        assertTransactionWalk(4, null, lotA.getSectionId(), null, null, null, null);
+        assertTransactionWalk(4, null, null, null, lotA.getLotId(), null, null);
+        assertTransactionWalk(7, null, null, skuA, null, null, null);
+        assertTransactionWalk(6, null, null, null, null, TransactionType.INBOUND, null);
 
-        assertThat(first.items()).extracting(InventoryTransactionView::quantityDelta).containsExactly(100L);
-        assertThat(second.items()).extracting(InventoryTransactionView::quantityDelta).containsExactly(30L);
-        assertThat(first.totalElements()).isEqualTo(2);
-        assertThat(first.totalPages()).isEqualTo(2);
+        // 담당 창고가 없으면 비어 있다
+        assertThat(inventoryQueryRepository.findTransactions(new InventoryTransactionSearchCondition(
+                null, null, null, null, null, null, null, null, null, null, List.of()),
+                CursorCondition.of(20, null, null, InventoryController.TRANSACTION_SORT)).items()).isEmpty();
+    }
+
+    private void assertTransactionWalk(int expected, Long warehouseId, Long sectionId, Long skuId, Long lotId,
+                                       TransactionType type, List<Long> scope) {
+        InventoryTransactionSearchCondition condition = new InventoryTransactionSearchCondition(
+                null, warehouseId, sectionId, skuId, lotId, type, null, null, null, null, scope);
+        assertThat(inventoryQueryRepository.findTransactions(condition,
+                CursorCondition.of(100, null, null, InventoryController.TRANSACTION_SORT)).items()).hasSize(expected);
+        TestPages.assertCursorWalk(InventoryController.TRANSACTION_SORT, expected,
+                cursor -> inventoryQueryRepository.findTransactions(condition, cursor),
+                InventoryTransactionView::transactionId);
     }
 
     @Test

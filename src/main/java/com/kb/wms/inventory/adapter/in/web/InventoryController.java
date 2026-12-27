@@ -16,13 +16,11 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.kb.wms.common.paging.CursorCondition;
-import com.kb.wms.common.paging.PageCondition;
 import com.kb.wms.common.paging.SortDirection;
 import com.kb.wms.common.paging.SortSpec;
 import com.kb.wms.common.response.ApiResponse;
 import com.kb.wms.common.response.CursorResponse;
 import com.kb.wms.common.response.ItemsResponse;
-import com.kb.wms.common.response.PageResponse;
 import com.kb.wms.common.security.AuthenticatedUser;
 import com.kb.wms.inventory.adapter.in.web.dto.request.InventoryAdjustRequest;
 import com.kb.wms.inventory.adapter.in.web.dto.response.InventoryAdjustmentResponse;
@@ -126,7 +124,7 @@ public class InventoryController {
             .build();
 
     /** 재고 이력 정렬 규칙. 기본은 최신순. */
-    static final SortSpec TRANSACTION_SORT = SortSpec.builder()
+    public static final SortSpec TRANSACTION_SORT = SortSpec.builder()
             .field("createdAt", "t.createdAt")
             .field("transactionType", "t.transactionType")
             .field("quantityDelta", "t.quantityDelta")
@@ -215,7 +213,7 @@ public class InventoryController {
     }
 
     @GetMapping("/api/v1/inventory/transactions")
-    public ApiResponse<PageResponse<InventoryTransactionResponse>> getTransactions(
+    public ApiResponse<CursorResponse<InventoryTransactionResponse>> getTransactions(
             @AuthenticationPrincipal AuthenticatedUser principal,
             @RequestParam(required = false) Long warehouseId,
             @RequestParam(required = false) Long sectionId,
@@ -226,15 +224,15 @@ public class InventoryController {
             @RequestParam(required = false) Long referenceId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime createdFrom,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime createdTo,
-            @RequestParam(required = false) Integer page,
             @RequestParam(required = false) Integer size,
-            @RequestParam(required = false) String sort) {
-        PageCondition pageCondition = PageCondition.of(page, size, sort, TRANSACTION_SORT);
-        return ApiResponse.ok(PageResponse.of(
+            @RequestParam(required = false) String sort,
+            @RequestParam(required = false) String cursor) {
+        CursorCondition cursorCondition = CursorCondition.of(size, sort, cursor, TRANSACTION_SORT);
+        return ApiResponse.ok(CursorResponse.of(
                 inventoryQueryUseCase.getTransactions(
                         InventoryTransactionSearchCondition.unscoped(null, warehouseId, sectionId, skuId, lotId,
                                 transactionType, referenceType, referenceId, createdFrom, createdTo),
-                        pageCondition, principal),
+                        cursorCondition, principal),
                 InventoryTransactionResponse::from));
     }
 

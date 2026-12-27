@@ -4,8 +4,6 @@ import java.util.List;
 
 import com.kb.wms.common.paging.CursorCondition;
 import com.kb.wms.common.paging.CursorResult;
-import com.kb.wms.common.paging.PageCondition;
-import com.kb.wms.common.paging.PageResult;
 import com.kb.wms.common.security.AuthenticatedUser;
 import com.kb.wms.inventory.application.port.in.query.InventoryLotSearchCondition;
 import com.kb.wms.inventory.application.port.in.query.InventorySearchCondition;
@@ -47,8 +45,9 @@ public interface InventoryQueryUseCase {
     CursorResult<LowStockItem> getLowStock(LowStockSearchCondition condition, CursorCondition cursor,
                                            AuthenticatedUser actor);
 
-    PageResult<InventoryTransactionView> getTransactions(InventoryTransactionSearchCondition condition, PageCondition page,
-                                                         AuthenticatedUser actor);
+    /** 커서 페이징(ADR-032 개정, #442). 전체 건수를 세지 않는다. */
+    CursorResult<InventoryTransactionView> getTransactions(InventoryTransactionSearchCondition condition,
+                                                           CursorCondition cursor, AuthenticatedUser actor);
 
     /**
      * 특정 재고 행의 이력. 재고가 없으면 404 INVENTORY_NOT_FOUND.
