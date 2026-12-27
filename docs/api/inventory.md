@@ -90,7 +90,7 @@
 
 - Query: `warehouseId`, `sectionId`, `skuId`, `lotId`, `transactionType`, `referenceType`, `referenceId`(referenceType과 함께), `createdFrom`, `createdTo`(ISO-8601, 양 끝 포함: `>= createdFrom`, `<= createdTo`), `size`, `sort`, `cursor`. **커서 페이징**이다(2026-12-27, #442): 응답은 `data.items`와 `data.cursorInfo`이고 전체 건수와 페이지 번호는 없다. 다음·이전 페이지는 `cursorInfo.nextCursor`·`prevCursor`를 `cursor`로 보낸다. `page`는 받지 않는다([ADR-032](../adr/032-pagination-and-sorting.md), 공통 규칙은 [conventions.md](conventions.md)).
 - **기간 필수**: `createdFrom`와 `createdTo`를 모두 보내야 하고 범위는 최대 30일이다(`createdTo` > `createdFrom` + 30일이면 400 `VALIDATION_ERROR`, 2026-12-15 #399에서 7일 → 30일). 면제: `skuId`, `lotId` 또는 `referenceId`를 지정한 경우. 읽는 행을 `created_at` 인덱스 범위로 제한하기 위한 규칙이다([ADR-032](../adr/032-pagination-and-sorting.md)).
-- 정렬: 기본은 `createdAt` 내림차순(같으면 `transactionId` 내림차순). `sort` 가능 필드: `createdAt`, `transactionType`, `quantityDelta`, `skuCode`, `sectionCode`, `lotNumber`, `referenceType`.
+- 정렬: 기본은 `createdAt` 내림차순(같으면 `transactionId` 내림차순). `sort` 가능 필드: `createdAt`만(2026-12-27). 다른 필드는 기간 안의 이력을 모두 읽어 느려서 뺐고, 대신 `skuId`·`sectionId`·`transactionType` 필터로 좁힌다.
 - 응답 항목: `transactionId, inventoryLotId, warehouseId, sectionId, sectionCode, skuId, skuCode, lotId, lotNumber, transactionType, quantityDelta, beforeQuantity, afterQuantity, referenceType, referenceId, reason, createdBy, createdByName, createdAt`
 - 에러: 400(일시 형식, from>to, referenceId만 지정, 읽을 수 없거나 다른 `sort`로 만든 `cursor`), 404(필터 대상 없음)
 - 이력은 삭제·수정 불가. 보유 수량이 바뀐 경우(입고·출고·조정)만 기록하며 할당/해제는 기록하지 않음(2026-09-24 확정, 출고 감사 요구 시 재검토). 원천 문서 없으면 `referenceId`=null.

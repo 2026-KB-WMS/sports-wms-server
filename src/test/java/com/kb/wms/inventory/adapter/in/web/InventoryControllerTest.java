@@ -543,19 +543,19 @@ class InventoryControllerTest {
     @Test
     @DisplayName("재고 이력 목록은 size·sort·cursor를 커서 조건으로 넘기고 cursorInfo를 담아 반환한다")
     void transactions_cursorPaging() throws Exception {
-        CursorCondition byType = CursorCondition.of(5, "transactionType,asc", null, InventoryController.TRANSACTION_SORT);
-        String next = CursorResult.of(List.of("x"), List.of(List.<Object>of(TransactionType.INBOUND, 9L)), true, byType)
+        CursorCondition oldest = CursorCondition.of(5, "createdAt,asc", null, InventoryController.TRANSACTION_SORT);
+        String next = CursorResult.of(List.of("x"), List.of(List.<Object>of(LocalDateTime.of(2026, 10, 2, 0, 0), 9L)), true, oldest)
                 .nextCursor();
         when(inventoryQueryUseCase.getTransactions(any(InventoryTransactionSearchCondition.class), any(), any()))
-                .thenReturn(new CursorResult<>(List.of(), 5, "transactionType,asc", next, null));
+                .thenReturn(new CursorResult<>(List.of(), 5, "createdAt,asc", next, null));
 
-        mockMvc.perform(get("/api/v1/inventory/transactions").param("size", "5").param("sort", "transactionType,asc")
+        mockMvc.perform(get("/api/v1/inventory/transactions").param("size", "5").param("sort", "createdAt,asc")
                         .param("cursor", next))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items").isEmpty())
                 .andExpect(jsonPath("$.data.pageInfo").doesNotExist())
                 .andExpect(jsonPath("$.data.cursorInfo.size").value(5))
-                .andExpect(jsonPath("$.data.cursorInfo.sort").value("transactionType,asc"))
+                .andExpect(jsonPath("$.data.cursorInfo.sort").value("createdAt,asc"))
                 .andExpect(jsonPath("$.data.cursorInfo.hasNext").value(true))
                 .andExpect(jsonPath("$.data.cursorInfo.nextCursor").value(next));
 
@@ -564,7 +564,7 @@ class InventoryControllerTest {
         CursorCondition cursor = captor.getValue();
         assertThat(cursor.size()).isEqualTo(5);
         assertThat(cursor.first()).isFalse();
-        assertThat(cursor.orders()).extracting(SortOrder::property).containsExactly("t.transactionType", "t.transactionId");
+        assertThat(cursor.orders()).extracting(SortOrder::property).containsExactly("t.createdAt", "t.transactionId");
         assertThat(cursor.orders()).extracting(SortOrder::direction).containsOnly(SortDirection.ASC);
     }
 
@@ -589,8 +589,13 @@ class InventoryControllerTest {
         mockMvc.perform(get("/api/v1/inventory/transactions").param("sort", "unknown,asc"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errorCode").value("VALIDATION_ERROR"));
-        mockMvc.perform(get("/api/v1/inventory/transactions").param("sort", "transactionType,up"))
+        mockMvc.perform(get("/api/v1/inventory/transactions").param("sort", "createdAt,up"))
                 .andExpect(status().isBadRequest());
+        // 기간 안의 이력을 모두 읽는 정렬은 받지 않는다
+        for (String field : List.of("transactionType", "quantityDelta", "skuCode", "sectionCode", "lotNumber", "referenceType")) {
+            mockMvc.perform(get("/api/v1/inventory/transactions").param("sort", field + ",asc"))
+                    .andExpect(status().isBadRequest());
+        }
         mockMvc.perform(get("/api/v1/inventory/transactions").param("size", "101"))
                 .andExpect(status().isBadRequest());
         mockMvc.perform(get("/api/v1/inventory/transactions").param("cursor", "not-a-cursor"))

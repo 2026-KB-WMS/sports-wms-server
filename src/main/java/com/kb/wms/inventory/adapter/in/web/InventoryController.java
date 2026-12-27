@@ -123,15 +123,9 @@ public class InventoryController {
             .tieBreaker("s.skuId")
             .build();
 
-    /** 재고 이력 정렬 규칙. 기본은 최신순. */
+    /** 재고 이력 정렬 규칙. 기본은 최신순. 다른 필드는 기간 안의 이력을 모두 읽어 정렬해야 해서 받지 않는다(ADR-032). */
     public static final SortSpec TRANSACTION_SORT = SortSpec.builder()
             .field("createdAt", "t.createdAt")
-            .field("transactionType", "t.transactionType")
-            .field("quantityDelta", "t.quantityDelta")
-            .field("skuCode", "s.skuCode")
-            .field("sectionCode", "ws.sectionCode")
-            .field("lotNumber", "l.lotNumber")
-            .field("referenceType", "t.referenceType")
             .defaultOrder("createdAt", SortDirection.DESC)
             .tieBreaker("t.transactionId")
             .build();

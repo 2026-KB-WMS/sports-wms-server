@@ -311,7 +311,7 @@ public class InventoryQueryPersistenceAdapter implements InventoryQueryRepositor
     }
 
     /**
-     * 재고 이력 커서 페이징(#442). 전체 건수는 세지 않는다. 정렬에 필요한 테이블만 조인해 이력 ID를 고른다.
+     * 재고 이력 커서 페이징(#442). 전체 건수는 세지 않는다. 정렬은 {@code createdAt}뿐이다.
      * SKU·로트 조건은 재고 행과 조인해 먼저 좁힌다. 기간 없이도 부를 수 있어, {@code created_at} 인덱스부터 훑으면
      * SKU 조건이 140초 걸렸다. 반대로 창고·구역 조건은 이력마다 값을 확인하는 스칼라 하위 쿼리로 걸어
      * {@code created_at} 인덱스 순서로 앞 몇 건에서 멈추게 한다. {@code in (하위 쿼리)}나 조인으로 걸면 MySQL이 창고의
@@ -320,24 +320,13 @@ public class InventoryQueryPersistenceAdapter implements InventoryQueryRepositor
     @Override
     public CursorResult<InventoryTransactionView> findTransactions(InventoryTransactionSearchCondition condition,
                                                                    CursorCondition cursor) {
-        List<String> properties = cursor.orders().stream().map(SortOrder::property).toList();
-        boolean joinSku = properties.stream().anyMatch(p -> p.startsWith("s."));
-        boolean joinLot = joinSku || condition.skuId() != null
-                || properties.stream().anyMatch(p -> p.startsWith("l."));
-        boolean joinSection = properties.stream().anyMatch(p -> p.startsWith("ws."));
         Map<String, Object> params = new HashMap<>();
         StringBuilder jpql = new StringBuilder("from InventoryTransactionJpaEntity t");
-        if (joinLot || joinSection || condition.lotId() != null) {
+        if (condition.skuId() != null || condition.lotId() != null) {
             jpql.append(" join InventoryLotJpaEntity il on il.inventoryLotId = t.inventoryLotId");
         }
-        if (joinLot) {
+        if (condition.skuId() != null) {
             jpql.append(" join LotJpaEntity l on l.lotId = il.lotId");
-        }
-        if (joinSku) {
-            jpql.append(" join ProductSkuJpaEntity s on s.skuId = l.skuId");
-        }
-        if (joinSection) {
-            jpql.append(" join WarehouseSectionJpaEntity ws on ws.sectionId = il.sectionId");
         }
         jpql.append(" where 1 = 1");
         and(jpql, params, "t.inventoryLotId = :inventoryLotId", "inventoryLotId", condition.inventoryLotId());
