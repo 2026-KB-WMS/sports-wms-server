@@ -162,8 +162,8 @@ BEGIN
   SET lo = @alloc_base;
   SET hi = (SELECT MAX(allocation_id) FROM stock_allocation);
   WHILE lo < hi DO
-    INSERT INTO outbound_line (outbound_id, allocation_id, shipped_quantity, confirmed_unit_supply_price, created_at)
-    SELECT b.outbound_id, a.allocation_id, a.picked_quantity,
+    INSERT INTO outbound_line (outbound_id, allocation_id, sku_id, shipped_quantity, confirmed_unit_supply_price, created_at)
+    SELECT b.outbound_id, a.allocation_id, l.sku_id, a.picked_quantity,
            CASE WHEN a.status = 'PICKED' THEN 13000 END, a.created_at
     FROM stock_allocation a
     JOIN store_order_line l ON l.store_order_line_id = a.store_order_line_id

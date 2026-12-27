@@ -13,6 +13,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -90,6 +91,7 @@ class OutboundServiceIntegrationTest {
     private static final Long USER = 7L;
 
     @Autowired OutboundUseCase useCase;
+    @Autowired JdbcTemplate jdbcTemplate;
     @Autowired StockAllocationUseCase allocationUseCase;
     @Autowired StatusHistoryUseCase statusHistoryUseCase;
     @Autowired StoreJpaRepository storeJpaRepository;
@@ -177,6 +179,10 @@ class OutboundServiceIntegrationTest {
         assertThat(result.view().note()).isEqualTo("오전 출고");
         assertThat(result.view().storeName()).isEqualTo("강남점");
         assertThat(result.lineCount()).isEqualTo(2);
+        // 항목에 배정된 발주 항목의 SKU를 저장한다(ADR-044). 조회 뷰의 SKU는 발주 항목에서 읽으므로 둘을 대조한다
+        assertThat(jdbcTemplate.queryForList("select ol.sku_id from outbound_line ol where ol.outbound_id = ?",
+                Long.class, result.view().outboundId()))
+                .containsExactlyInAnyOrderElementsOf(result.items().stream().map(i -> i.skuId()).toList());
         assertThat(statusHistoryUseCase.findHistory(OutboundHistoryEntityType.OUTBOUND.name(),
                 result.view().outboundId())).hasSize(1);
     }

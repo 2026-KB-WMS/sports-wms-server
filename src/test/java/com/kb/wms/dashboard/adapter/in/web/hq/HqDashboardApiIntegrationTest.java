@@ -133,7 +133,7 @@ class HqDashboardApiIntegrationTest {
                 .deliveredAt(now).build();
         em.persist(outbound);
         em.persist(OutboundLineJpaEntity.builder()
-                .outboundId(outbound.getOutboundId()).allocationId(allocation.getAllocationId())
+                .outboundId(outbound.getOutboundId()).allocationId(allocation.getAllocationId()).skuId(skuId)
                 .shippedQuantity(40L).build());
         outboundMonthlySummary.addCompleted(YearMonth.from(now), completed.getWarehouseId(), 40L);
         // 재고 행을 서비스 없이 넣었으므로 SKU×창고 합계와 재고 부족 테이블(ADR-036, ADR-040)을 여기서 맞춘다

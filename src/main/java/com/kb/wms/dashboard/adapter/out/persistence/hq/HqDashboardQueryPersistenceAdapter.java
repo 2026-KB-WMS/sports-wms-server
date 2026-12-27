@@ -211,26 +211,33 @@ public class HqDashboardQueryPersistenceAdapter implements HqDashboardQueryRepos
 
     @Override
     public List<TopOutboundSku> findTopOutboundSkus(YearMonth month, Long warehouseId, int limit) {
-        String jpql = """
-                select l.skuId, s.skuCode, s.name, sum(ol.shippedQuantity)
-                from OutboundJpaEntity o
-                join StoreOrderJpaEntity so on so.storeOrderId = o.storeOrderId
-                join OutboundLineJpaEntity ol on ol.outboundId = o.outboundId
-                join StockAllocationJpaEntity sa on sa.allocationId = ol.allocationId
-                join StoreOrderLineJpaEntity l on l.storeOrderLineId = sa.storeOrderLineId
-                join ProductSkuJpaEntity s on s.skuId = l.skuId
-                where o.status = %s and o.deliveredAt >= :from and o.deliveredAt < :to
-                """.formatted(OUTBOUND_STATUS + "DELIVERED")
+        // 항목의 SKU(ADR-044)로 상위만 먼저 고르고, SKU 코드·이름은 고른 SKU만 읽는다. 발주는 창고 조건이 있을 때만 조인한다.
+        String jpql = "select ol.skuId, sum(ol.shippedQuantity) from OutboundJpaEntity o"
+                + " join OutboundLineJpaEntity ol on ol.outboundId = o.outboundId"
+                + (warehouseId == null ? "" : " join StoreOrderJpaEntity so on so.storeOrderId = o.storeOrderId")
+                + " where o.status = " + OUTBOUND_STATUS + "DELIVERED"
+                + " and o.deliveredAt >= :from and o.deliveredAt < :to"
                 + warehouseFilter("so.warehouseId", warehouseId)
-                + " group by l.skuId, s.skuCode, s.name order by sum(ol.shippedQuantity) desc, l.skuId asc";
+                + " group by ol.skuId order by sum(ol.shippedQuantity) desc, ol.skuId asc";
         TypedQuery<Object[]> query = entityManager.createQuery(jpql, Object[].class)
                 .setParameter("from", start(month))
                 .setParameter("to", end(month))
                 .setMaxResults(limit);
         bindWarehouse(query, warehouseId);
+        List<Object[]> rows = query.getResultList();
+        if (rows.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, Object[]> skus = new HashMap<>();
+        entityManager.createQuery("select s.skuId, s.skuCode, s.name from ProductSkuJpaEntity s where s.skuId in :skuIds",
+                        Object[].class)
+                .setParameter("skuIds", rows.stream().map(row -> longOf(row[0])).toList())
+                .getResultList()
+                .forEach(sku -> skus.put(longOf(sku[0]), sku));
         List<TopOutboundSku> result = new ArrayList<>();
-        for (Object[] row : query.getResultList()) {
-            result.add(new TopOutboundSku(longOf(row[0]), (String) row[1], (String) row[2], longOf(row[3])));
+        for (Object[] row : rows) {
+            Object[] sku = skus.get(longOf(row[0]));
+            result.add(new TopOutboundSku(longOf(row[0]), (String) sku[1], (String) sku[2], longOf(row[1])));
         }
         return result;
     }

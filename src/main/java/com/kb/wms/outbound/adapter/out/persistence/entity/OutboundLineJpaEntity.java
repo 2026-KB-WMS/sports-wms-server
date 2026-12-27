@@ -42,6 +42,9 @@ public class OutboundLineJpaEntity {
     @Column(name = "allocation_id", nullable = false)
     private Long allocationId;
 
+    @Column(name = "sku_id", nullable = false, updatable = false)
+    private Long skuId;
+
     @Column(name = "shipped_quantity", nullable = false)
     private Long shippedQuantity;
 
@@ -53,11 +56,12 @@ public class OutboundLineJpaEntity {
     private LocalDateTime createdAt;
 
     @Builder
-    private OutboundLineJpaEntity(Long outboundLineId, Long outboundId, Long allocationId,
+    private OutboundLineJpaEntity(Long outboundLineId, Long outboundId, Long allocationId, Long skuId,
                                   Long shippedQuantity, BigDecimal confirmedUnitSupplyPrice) {
         this.outboundLineId = outboundLineId;
         this.outboundId = outboundId;
         this.allocationId = allocationId;
+        this.skuId = skuId;
         this.shippedQuantity = shippedQuantity;
         this.confirmedUnitSupplyPrice = confirmedUnitSupplyPrice;
     }
@@ -67,6 +71,7 @@ public class OutboundLineJpaEntity {
                 .outboundLineId(line.getOutboundLineId())
                 .outboundId(line.getOutboundId())
                 .allocationId(line.getAllocationId())
+                .skuId(line.getSkuId())
                 .shippedQuantity(line.getShippedQuantity())
                 .confirmedUnitSupplyPrice(line.getConfirmedUnitSupplyPrice())
                 .build();
@@ -77,6 +82,7 @@ public class OutboundLineJpaEntity {
                 .outboundLineId(outboundLineId)
                 .outboundId(outboundId)
                 .allocationId(allocationId)
+                .skuId(skuId)
                 .shippedQuantity(shippedQuantity)
                 .confirmedUnitSupplyPrice(confirmedUnitSupplyPrice)
                 .createdAt(createdAt)

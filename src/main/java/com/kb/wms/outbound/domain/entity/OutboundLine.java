@@ -18,29 +18,36 @@ public class OutboundLine {
     private Long outboundLineId;
     private Long outboundId;
     private Long allocationId;
+    /** 배정된 발주 항목의 SKU. 출고를 만들 때 저장하고 바뀌지 않는다(ADR-044). */
+    private Long skuId;
     private long shippedQuantity;
     private BigDecimal confirmedUnitSupplyPrice;
     private LocalDateTime createdAt;
 
     @Builder
-    private OutboundLine(Long outboundLineId, Long outboundId, Long allocationId,
+    private OutboundLine(Long outboundLineId, Long outboundId, Long allocationId, Long skuId,
                          long shippedQuantity, BigDecimal confirmedUnitSupplyPrice,
                          LocalDateTime createdAt) {
         this.outboundLineId = outboundLineId;
         this.outboundId = outboundId;
         this.allocationId = allocationId;
+        this.skuId = skuId;
         this.shippedQuantity = shippedQuantity;
         this.confirmedUnitSupplyPrice = confirmedUnitSupplyPrice;
         this.createdAt = createdAt;
     }
 
-    public static OutboundLine create(Long outboundId, Long allocationId) {
+    public static OutboundLine create(Long outboundId, Long allocationId, Long skuId) {
         if (allocationId == null) {
             throw new IllegalArgumentException("재고 할당은 필수입니다.");
+        }
+        if (skuId == null) {
+            throw new IllegalArgumentException("SKU는 필수입니다.");
         }
         return OutboundLine.builder()
                 .outboundId(outboundId)
                 .allocationId(allocationId)
+                .skuId(skuId)
                 .shippedQuantity(0)
                 .build();
     }
