@@ -87,7 +87,7 @@ public class WarehouseDashboardQueryPersistenceAdapter implements WarehouseDashb
         Long expiringLotCount = entityManager.createQuery("""
                 select count(l) from LotJpaEntity l
                 where l.status = %s
-                  and l.expiryDate is not null and l.expiryDate <= :limit
+                  and l.expirySortDate <= :limit
                   and exists (select 1 from InventoryLotJpaEntity il
                               join WarehouseSectionJpaEntity ws on ws.sectionId = il.sectionId
                               where il.lotId = l.lotId and il.onHandQuantity > 0 and ws.warehouseId = :warehouseId)
