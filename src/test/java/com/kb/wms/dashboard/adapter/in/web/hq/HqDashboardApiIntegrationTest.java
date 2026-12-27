@@ -15,6 +15,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cache.CacheManager;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.TestPropertySource;
@@ -65,6 +66,7 @@ import jakarta.persistence.PersistenceContext;
 class HqDashboardApiIntegrationTest {
 
     @Autowired private MockMvc mockMvc;
+    @Autowired private CacheManager cacheManager;
     @PersistenceContext private EntityManager em;
     @Autowired private InventorySkuSummaryRecorder summaryRecorder;
     @Autowired private InventoryLowStockRecorder lowStockRecorder;
@@ -77,6 +79,8 @@ class HqDashboardApiIntegrationTest {
 
     @BeforeEach
     void seed() {
+        // 앞 테스트의 결과가 캐시에 남아 있으면 이 테스트가 심은 데이터 대신 나온다(ADR-045)
+        cacheManager.getCacheNames().forEach(name -> cacheManager.getCache(name).clear());
         LocalDateTime now = LocalDateTime.now();
         WarehouseJpaEntity warehouse = WarehouseJpaEntity.builder()
                 .warehouseCode("DASH-WH").name("대시보드 창고").address("주소").contactNumber("02-123-4567")
