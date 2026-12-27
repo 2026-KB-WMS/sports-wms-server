@@ -12,15 +12,12 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
 import com.kb.wms.common.paging.CursorCondition;
 import com.kb.wms.common.paging.CursorResult;
-import com.kb.wms.common.paging.PageCondition;
-import com.kb.wms.common.paging.PageResult;
 import com.kb.wms.common.paging.SortDirection;
 import com.kb.wms.common.paging.SortOrder;
 import com.kb.wms.common.persistence.Keyset;
@@ -313,47 +310,63 @@ public class InventoryQueryPersistenceAdapter implements InventoryQueryRepositor
                 ids -> inventoryLowStockJpaRepository.findItems(condition.warehouseId(), ids), LowStockItem::skuId);
     }
 
-    @Override
-    public PageResult<InventoryTransactionView> findTransactions(InventoryTransactionSearchCondition condition,
-                                                                 PageCondition page) {
-        Pageable pageable = PageAdapter.toPageable(page);
-        if (sortsOnTransactionColumnsOnly(pageable) && !hasSelectiveLotFilter(condition)) {
-            return PageAdapter.toPageResult(transactionPageByIds(condition, pageable), page);
-        }
-        return PageAdapter.toPageResult(transactionPage(condition, pageable), page);
-    }
-
-    /** 정렬이 거래 테이블 컬럼({@code t.*})뿐이면 ID 먼저 뽑는 두 단계 조회를 쓸 수 있다. */
-    private static boolean sortsOnTransactionColumnsOnly(Pageable pageable) {
-        return pageable.getSort().stream().allMatch(o -> o.getProperty().startsWith("t."));
-    }
-
     /**
-     * SKU·로트·구역·재고 로트 조건은 결과를 크게 줄인다. 이때는 조인으로 좁힌 뒤 정렬하는 기존 쿼리가 훨씬 빠르다
-     * (SKU 조건에서 두 단계 조회는 created_at 인덱스를 처음부터 훑어 140초 걸렸다).
+     * 재고 이력 커서 페이징(#442). 전체 건수는 세지 않는다. 정렬에 필요한 테이블만 조인해 이력 ID를 고른다.
+     * SKU·로트 조건은 재고 행과 조인해 먼저 좁힌다. 기간 없이도 부를 수 있어, {@code created_at} 인덱스부터 훑으면
+     * SKU 조건이 140초 걸렸다. 반대로 창고·구역 조건은 이력마다 값을 확인하는 스칼라 하위 쿼리로 걸어
+     * {@code created_at} 인덱스 순서로 앞 몇 건에서 멈추게 한다. {@code in (하위 쿼리)}나 조인으로 걸면 MySQL이 창고의
+     * 재고 행 전체에서 시작해 창고 조건이 43초 걸렸다.
      */
-    private static boolean hasSelectiveLotFilter(InventoryTransactionSearchCondition condition) {
-        return condition.skuId() != null || condition.lotId() != null || condition.sectionId() != null
-                || condition.inventoryLotId() != null;
+    @Override
+    public CursorResult<InventoryTransactionView> findTransactions(InventoryTransactionSearchCondition condition,
+                                                                   CursorCondition cursor) {
+        List<String> properties = cursor.orders().stream().map(SortOrder::property).toList();
+        boolean joinSku = properties.stream().anyMatch(p -> p.startsWith("s."));
+        boolean joinLot = joinSku || condition.skuId() != null
+                || properties.stream().anyMatch(p -> p.startsWith("l."));
+        boolean joinSection = properties.stream().anyMatch(p -> p.startsWith("ws."));
+        Map<String, Object> params = new HashMap<>();
+        StringBuilder jpql = new StringBuilder("from InventoryTransactionJpaEntity t");
+        if (joinLot || joinSection || condition.lotId() != null) {
+            jpql.append(" join InventoryLotJpaEntity il on il.inventoryLotId = t.inventoryLotId");
+        }
+        if (joinLot) {
+            jpql.append(" join LotJpaEntity l on l.lotId = il.lotId");
+        }
+        if (joinSku) {
+            jpql.append(" join ProductSkuJpaEntity s on s.skuId = l.skuId");
+        }
+        if (joinSection) {
+            jpql.append(" join WarehouseSectionJpaEntity ws on ws.sectionId = il.sectionId");
+        }
+        jpql.append(" where 1 = 1");
+        and(jpql, params, "t.inventoryLotId = :inventoryLotId", "inventoryLotId", condition.inventoryLotId());
+        and(jpql, params, "l.skuId = :skuId", "skuId", condition.skuId());
+        and(jpql, params, "il.lotId = :lotId", "lotId", condition.lotId());
+        and(jpql, params, "(select il1.sectionId from InventoryLotJpaEntity il1"
+                + " where il1.inventoryLotId = t.inventoryLotId) = :sectionId", "sectionId", condition.sectionId());
+        and(jpql, params, "(select ws2.warehouseId from InventoryLotJpaEntity il2"
+                + " join WarehouseSectionJpaEntity ws2 on ws2.sectionId = il2.sectionId"
+                + " where il2.inventoryLotId = t.inventoryLotId) = :warehouseId", "warehouseId", condition.warehouseId());
+        and(jpql, params, "(select ws3.warehouseId from InventoryLotJpaEntity il3"
+                + " join WarehouseSectionJpaEntity ws3 on ws3.sectionId = il3.sectionId"
+                + " where il3.inventoryLotId = t.inventoryLotId) in :warehouseIds", "warehouseIds",
+                scoped(condition.warehouseIds()) ? scopeIds(condition.warehouseIds()) : null);
+        and(jpql, params, "t.transactionType = :transactionType", "transactionType", condition.transactionType());
+        and(jpql, params, "t.referenceType = :referenceType", "referenceType", condition.referenceType());
+        and(jpql, params, "t.referenceId = :referenceId", "referenceId", condition.referenceId());
+        and(jpql, params, "t.createdAt >= :createdFrom", "createdFrom", condition.createdFrom());
+        and(jpql, params, "t.createdAt <= :createdTo", "createdTo", condition.createdTo());
+        return KeysetPager.page(entityManager, "t.transactionId", jpql.toString(), params, cursor,
+                inventoryTransactionJpaRepository::findViewsByIds, InventoryTransactionView::transactionId);
     }
 
-    private Page<InventoryTransactionView> transactionPageByIds(InventoryTransactionSearchCondition condition,
-                                                                Pageable pageable) {
-        boolean scoped = scoped(condition.warehouseIds());
-        boolean lotFiltered = scoped || condition.warehouseId() != null;
-        Page<Long> idPage = inventoryTransactionJpaRepository.findIds(
-                condition.inventoryLotId(), lotFiltered, condition.warehouseId(), scoped,
-                scopeIds(condition.warehouseIds()), condition.sectionId(), condition.skuId(),
-                condition.lotId(), condition.transactionType(), condition.referenceType(), condition.referenceId(),
-                condition.createdFrom(), condition.createdTo(), pageable);
-        if (idPage.isEmpty()) {
-            return new PageImpl<>(List.of(), pageable, idPage.getTotalElements());
+    /** 값이 있을 때만 조건과 파라미터를 붙인다. */
+    private static void and(StringBuilder jpql, Map<String, Object> params, String predicate, String name, Object value) {
+        if (value != null) {
+            jpql.append(" and ").append(predicate);
+            params.put(name, value);
         }
-        Map<Long, InventoryTransactionView> byId = inventoryTransactionJpaRepository
-                .findViewsByIds(idPage.getContent()).stream()
-                .collect(Collectors.toMap(InventoryTransactionView::transactionId, Function.identity()));
-        List<InventoryTransactionView> ordered = idPage.getContent().stream().map(byId::get).toList();
-        return new PageImpl<>(ordered, pageable, idPage.getTotalElements());
     }
 
     @Override

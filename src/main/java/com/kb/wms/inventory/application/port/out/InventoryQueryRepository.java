@@ -5,8 +5,6 @@ import java.util.Optional;
 
 import com.kb.wms.common.paging.CursorCondition;
 import com.kb.wms.common.paging.CursorResult;
-import com.kb.wms.common.paging.PageCondition;
-import com.kb.wms.common.paging.PageResult;
 import com.kb.wms.inventory.application.port.in.query.InventoryLotSearchCondition;
 import com.kb.wms.inventory.application.port.in.query.InventorySearchCondition;
 import com.kb.wms.inventory.application.port.in.query.InventorySectionSearchCondition;
@@ -27,7 +25,7 @@ import com.kb.wms.inventory.application.port.in.result.LowStockItem;
  *
  * <p>재고 테이블에 SKU(product_sku)·구역(warehouse_section)·창고(warehouse)를 ID로 조인해
  * 필터·집계·정렬을 DB에서 한 번에 처리한다. 다른 도메인 테이블은 읽기에만 쓰고 변경하지 않는다.
- * 목록 조회는 {@link PageCondition}으로 정렬·페이징한 {@link PageResult}를 돌려준다. 재고별 이력·로트 상세처럼 전체를
+ * 목록 조회는 {@link CursorCondition}으로 정렬·페이징한 {@link CursorResult}를 돌려준다. 재고별 이력·로트 상세처럼 전체를
  * 읽는 용도는 페이지 조건 없는 목록 메서드를 쓴다.
  */
 public interface InventoryQueryRepository {
@@ -53,7 +51,9 @@ public interface InventoryQueryRepository {
     /** 재고 부족 테이블(ADR-040)을 읽는다. 안전 재고 0(미설정)·비활성 SKU는 없고, 재고가 없는 SKU는 가용 0으로 들어 있다 */
     CursorResult<LowStockItem> findLowStock(LowStockSearchCondition condition, CursorCondition cursor);
 
-    PageResult<InventoryTransactionView> findTransactions(InventoryTransactionSearchCondition condition, PageCondition page);
+    /** 커서 페이징(ADR-032 개정, #442). 전체 건수를 세지 않는다. */
+    CursorResult<InventoryTransactionView> findTransactions(InventoryTransactionSearchCondition condition,
+                                                            CursorCondition cursor);
 
     /** 페이지 없이 전체. 생성 일시 내림차순, transaction_id 내림차순 */
     List<InventoryTransactionView> findTransactions(InventoryTransactionSearchCondition condition);

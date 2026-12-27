@@ -31,10 +31,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.kb.wms.common.paging.SortOrder;
 import com.kb.wms.common.paging.SortDirection;
-import com.kb.wms.common.paging.PageResult;
 import com.kb.wms.common.paging.CursorCondition;
 import com.kb.wms.common.paging.CursorResult;
-import com.kb.wms.common.paging.PageCondition;
 import com.kb.wms.common.paging.TestPages;
 import com.kb.wms.common.exception.BusinessException;
 import com.kb.wms.common.exception.ErrorCode;
@@ -226,7 +224,7 @@ class InventoryControllerTest {
                 6L, "LOT-001", TransactionType.ADJUSTMENT, -3L, 100L, 97L, ReferenceType.ADJUSTMENT, null,
                 "실사 조정", 9L, "김작성", LocalDateTime.of(2026, 1, 1, 0, 0));
         when(inventoryQueryUseCase.getTransactions(any(InventoryTransactionSearchCondition.class), any(), any()))
-                .thenReturn(TestPages.resultOf(List.of(view)));
+                .thenReturn(TestPages.cursorResultOf(List.of(view)));
 
         mockMvc.perform(get("/api/v1/inventory/transactions").param("skuId", "5"))
                 .andExpect(status().isOk())
@@ -543,49 +541,50 @@ class InventoryControllerTest {
     }
 
     @Test
-    @DisplayName("재고 이력 목록은 page·size·sort를 페이지 조건으로 넘기고 pageInfo를 담아 반환한다")
-    void transactions_paging() throws Exception {
+    @DisplayName("재고 이력 목록은 size·sort·cursor를 커서 조건으로 넘기고 cursorInfo를 담아 반환한다")
+    void transactions_cursorPaging() throws Exception {
+        CursorCondition byType = CursorCondition.of(5, "transactionType,asc", null, InventoryController.TRANSACTION_SORT);
+        String next = CursorResult.of(List.of("x"), List.of(List.<Object>of(TransactionType.INBOUND, 9L)), true, byType)
+                .nextCursor();
         when(inventoryQueryUseCase.getTransactions(any(InventoryTransactionSearchCondition.class), any(), any()))
-                .thenReturn(new PageResult<>(List.of(), 2, 5, 11, "transactionType,asc"));
+                .thenReturn(new CursorResult<>(List.of(), 5, "transactionType,asc", next, null));
 
-        mockMvc.perform(get("/api/v1/inventory/transactions").param("page", "2").param("size", "5").param("sort", "transactionType,asc"))
+        mockMvc.perform(get("/api/v1/inventory/transactions").param("size", "5").param("sort", "transactionType,asc")
+                        .param("cursor", next))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items").isEmpty())
-                .andExpect(jsonPath("$.data.pageInfo.page").value(2))
-                .andExpect(jsonPath("$.data.pageInfo.size").value(5))
-                .andExpect(jsonPath("$.data.pageInfo.totalElements").value(11))
-                .andExpect(jsonPath("$.data.pageInfo.totalPages").value(3))
-                .andExpect(jsonPath("$.data.pageInfo.sort").value("transactionType,asc"));
+                .andExpect(jsonPath("$.data.pageInfo").doesNotExist())
+                .andExpect(jsonPath("$.data.cursorInfo.size").value(5))
+                .andExpect(jsonPath("$.data.cursorInfo.sort").value("transactionType,asc"))
+                .andExpect(jsonPath("$.data.cursorInfo.hasNext").value(true))
+                .andExpect(jsonPath("$.data.cursorInfo.nextCursor").value(next));
 
-        ArgumentCaptor<PageCondition> captor = ArgumentCaptor.forClass(PageCondition.class);
+        ArgumentCaptor<CursorCondition> captor = ArgumentCaptor.forClass(CursorCondition.class);
         verify(inventoryQueryUseCase).getTransactions(any(InventoryTransactionSearchCondition.class), captor.capture(), any());
-        PageCondition page = captor.getValue();
-        assertThat(page.page()).isEqualTo(2);
-        assertThat(page.size()).isEqualTo(5);
-        assertThat(page.orders()).extracting(SortOrder::property).containsExactly("t.transactionType", "t.transactionId");
-        assertThat(page.orders()).extracting(SortOrder::direction).containsOnly(SortDirection.ASC);
+        CursorCondition cursor = captor.getValue();
+        assertThat(cursor.size()).isEqualTo(5);
+        assertThat(cursor.first()).isFalse();
+        assertThat(cursor.orders()).extracting(SortOrder::property).containsExactly("t.transactionType", "t.transactionId");
+        assertThat(cursor.orders()).extracting(SortOrder::direction).containsOnly(SortDirection.ASC);
     }
 
     @Test
-    @DisplayName("재고 이력 목록은 page·size·sort를 생략하면 1페이지, 20건, 기본 정렬(createdAt,desc)이다")
+    @DisplayName("재고 이력 목록은 size·sort·cursor를 생략하면 첫 페이지, 20건, 기본 정렬(createdAt,desc)이다")
     void transactions_defaultPaging() throws Exception {
         when(inventoryQueryUseCase.getTransactions(any(InventoryTransactionSearchCondition.class), any(), any()))
-                .thenReturn(new PageResult<>(List.of(), 1, 20, 0, "createdAt,desc"));
+                .thenReturn(TestPages.cursorResultOf(List.of()));
 
-        mockMvc.perform(get("/api/v1/inventory/transactions"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.pageInfo.totalPages").value(0))
-                .andExpect(jsonPath("$.data.pageInfo.sort").value("createdAt,desc"));
+        mockMvc.perform(get("/api/v1/inventory/transactions")).andExpect(status().isOk());
 
-        ArgumentCaptor<PageCondition> captor = ArgumentCaptor.forClass(PageCondition.class);
+        ArgumentCaptor<CursorCondition> captor = ArgumentCaptor.forClass(CursorCondition.class);
         verify(inventoryQueryUseCase).getTransactions(any(InventoryTransactionSearchCondition.class), captor.capture(), any());
-        assertThat(captor.getValue().page()).isEqualTo(1);
+        assertThat(captor.getValue().first()).isTrue();
         assertThat(captor.getValue().size()).isEqualTo(20);
         assertThat(captor.getValue().sortLabel()).isEqualTo("createdAt,desc");
     }
 
     @Test
-    @DisplayName("재고 이력 목록의 허용되지 않은 sort 필드와 범위를 벗어난 page·size는 400을 반환한다")
+    @DisplayName("재고 이력 목록의 허용되지 않은 sort 필드, 범위를 벗어난 size, 읽을 수 없는 cursor는 400을 반환한다")
     void transactions_invalidPaging() throws Exception {
         mockMvc.perform(get("/api/v1/inventory/transactions").param("sort", "unknown,asc"))
                 .andExpect(status().isBadRequest())
@@ -594,7 +593,7 @@ class InventoryControllerTest {
                 .andExpect(status().isBadRequest());
         mockMvc.perform(get("/api/v1/inventory/transactions").param("size", "101"))
                 .andExpect(status().isBadRequest());
-        mockMvc.perform(get("/api/v1/inventory/transactions").param("page", "0"))
+        mockMvc.perform(get("/api/v1/inventory/transactions").param("cursor", "not-a-cursor"))
                 .andExpect(status().isBadRequest());
 
         verifyNoInteractions(inventoryQueryUseCase);

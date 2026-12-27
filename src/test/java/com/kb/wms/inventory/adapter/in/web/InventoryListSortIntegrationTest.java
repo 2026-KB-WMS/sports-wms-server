@@ -17,7 +17,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.kb.wms.common.paging.CursorCondition;
 import com.kb.wms.common.paging.EnumName;
-import com.kb.wms.common.paging.PageCondition;
 import com.kb.wms.common.paging.SortSpec;
 import com.kb.wms.common.security.AuthenticatedUser;
 import com.kb.wms.common.security.UserRole;
@@ -31,7 +30,7 @@ import com.kb.wms.inventory.application.port.in.query.LotSearchCondition;
 
 /**
  * 재고 목록 5개가 컨트롤러에 정의된 정렬 화이트리스트의 모든 필드·방향으로 실제 쿼리(집계식·case·coalesce 포함)와
- * 건수 쿼리까지 오류 없이 도는지 확인한다. 2페이지를 요청해 건수 쿼리를 반드시 실행하게 한다.
+ * 커서 앞뒤 조건까지 오류 없이 도는지 확인한다.
  */
 @SpringBootTest
 @Transactional
@@ -79,12 +78,15 @@ class InventoryListSortIntegrationTest {
     }
 
     @Test
-    @DisplayName("재고 이력 목록은 허용된 모든 정렬 필드로 조회된다")
+    @DisplayName("재고 이력 목록은 허용된 모든 정렬 필드로 커서 조회된다")
     void transactions_allSortFields() {
-        forEachSort(InventoryController.TRANSACTION_SORT, page -> inventoryQueryUseCase.getTransactions(
+        Map<String, Object> samples = Map.of("createdAt", LocalDateTime.of(2026, 10, 2, 0, 0),
+                "transactionType", new EnumName("INBOUND"), "quantityDelta", 1L, "skuCode", "SKU-001",
+                "sectionCode", "A-01", "lotNumber", "LOT-001", "referenceType", new EnumName("INBOUND"));
+        forEachCursorSort(InventoryController.TRANSACTION_SORT, samples, cursor -> inventoryQueryUseCase.getTransactions(
                 InventoryTransactionSearchCondition.unscoped(null, null, null, null, null, null, null, null,
                         java.time.LocalDateTime.of(2026, 10, 1, 0, 0), java.time.LocalDateTime.of(2026, 10, 7, 23, 59, 59)),
-                page, HQ));
+                cursor, HQ));
     }
 
     @Test
@@ -95,18 +97,6 @@ class InventoryListSortIntegrationTest {
                 "unitCost", java.math.BigDecimal.TEN);
         forEachCursorSort(LotController.LIST_SORT, samples, cursor -> lotUseCase.getLots(
                 LotSearchCondition.unscoped(null, null, null, null), cursor, HQ));
-    }
-
-    private static void forEachSort(SortSpec spec, java.util.function.Consumer<PageCondition> query) {
-        List<String> failures = new ArrayList<>();
-        for (String field : spec.fieldNames()) {
-            for (String direction : List.of("asc", "desc")) {
-                run(failures, field + "," + direction, () -> query.accept(PageCondition.of(2, 1, field + "," + direction, spec)));
-            }
-        }
-        // 정렬을 생략한 기본 정렬도 돈다
-        run(failures, "(기본 정렬)", () -> query.accept(PageCondition.of(2, 1, null, spec)));
-        assertThat(failures).as("쿼리가 실패한 정렬").isEmpty();
     }
 
     /** 정렬마다 첫 페이지와, 샘플 값을 기준 행으로 둔 다음·이전 페이지를 조회한다. ID 보조 정렬 값은 1이다. */

@@ -5,6 +5,7 @@
 //   k6 run -e ADMIN_PW=<비밀번호> -e TARGET=transactions -e VUS=1 -e DURATION=1m scripts/perf/k6/s2_list.js   # 느린 목록 점검용
 //
 // 환경 변수: TARGET(필수, 아래 TARGETS의 name) BASE_URL ADMIN_ID ADMIN_PW(필수) VUS(50) DURATION(5m) SIZE(50)
+//   PERIOD_END(기본 현재 시각, 예 2026-11-26T00:00:00Z) 기간 필수 목록의 기준 시각. 대량 적재 이력은 적재일 이전에만 있어 그 구간을 잴 때 지정한다
 // 앱은 scripts/perf/docker-compose.perf.yml 로 띄운다(SQL 콘솔 출력 끔 + /actuator/metrics 열림).
 //
 // 변형(variant)마다 요청 모양이 다르다. 결과는 variant 태그별로 나온다.
@@ -39,8 +40,8 @@ const TARGETS = {
   // 창고가 필수이고 페이징된다(#397)
   'low-stock': { path: '/inventory/low-stock', cursor: true, variants: [
     ['warehouse', { warehouseId: 1 }], ['warehouse2', { warehouseId: 2 }], ['next', { warehouseId: 1 }]] },
-  transactions: { path: '/inventory/transactions', paged: true, variants: [
-    ['all', {}], ['deep', {}], ['warehouse', { warehouseId: 1 }], ['sku', { skuId: 'sku' }], ['type', { transactionType: 'INBOUND' }]] },
+  transactions: { path: '/inventory/transactions', cursor: true, variants: [
+    ['all', {}], ['next', {}], ['warehouse', { warehouseId: 1 }], ['sku', { skuId: 'sku' }], ['type', { transactionType: 'INBOUND' }]] },
   orders: { path: '/orders', cursor: true, variants: [
     ['all', {}], ['status', { status: 'REQUESTED' }], ['warehouse', { warehouseId: 1 }]] },
   outbounds: { path: '/outbounds', cursor: true, variants: [
@@ -61,21 +62,21 @@ const TARGETS = {
 const cfg = TARGETS[TARGET];
 if (!cfg) fail(`TARGET은 ${Object.keys(TARGETS).join(', ')} 중 하나여야 한다: ${TARGET}`);
 
-// 시간 기록 목록은 기간이 필수다(업무 문서 최대 92일, 재고 이력 최대 7일). 최근 기간을 모든 변형에 붙인다.
+// 시간 기록 목록은 기간이 필수다(업무 문서 최대 92일, 재고 이력 최대 30일). 최근 기간을 모든 변형에 붙인다.
 const PERIODS = {
   '/orders': ['requestedFrom', 'requestedTo', 89],
   '/outbounds': ['createdFrom', 'createdTo', 89],
   '/allocations': ['allocatedFrom', 'allocatedTo', 89],
   '/inbounds': ['arrivedFrom', 'arrivedTo', 89],
   '/purchase-orders': ['createdFrom', 'createdTo', 89],
-  '/inventory/transactions': ['createdFrom', 'createdTo', 6],
+  '/inventory/transactions': ['createdFrom', 'createdTo', 29],
 };
 
 function periodParams(path) {
   const p = PERIODS[path];
   if (!p) return {};
   const iso = (d) => d.toISOString().slice(0, 19);
-  const now = new Date();
+  const now = __ENV.PERIOD_END ? new Date(__ENV.PERIOD_END) : new Date();
   return { [p[0]]: iso(new Date(now.getTime() - p[2] * 86400000)), [p[1]]: iso(new Date(now.getTime() + 86400000)) };
 }
 
