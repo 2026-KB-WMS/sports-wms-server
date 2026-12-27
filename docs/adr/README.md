@@ -56,3 +56,4 @@
 | [042](042-monthly-flow-summary.md) | 월별 입고·출고 완료 합계는 완료 트랜잭션에서 더한 월×창고 합계 테이블을 읽는다 | Accepted | 2026-12-17 |
 | [043](043-inventory-sku-summary-lot-status.md) | SKU×창고 재고 합계에 로트 상태별 보유 수량을 함께 맞춘다 | Accepted | 2026-12-17 |
 | [044](044-outbound-line-sku.md) | 출고 항목은 배정된 발주 항목의 SKU를 직접 저장한다 | Accepted | 2026-12-27 |
+| [045](045-hq-dashboard-cache.md) | 본사 대시보드 결과를 앱 메모리에 30초 캐시한다 | Accepted | 2026-12-27 |

@@ -10,9 +10,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.kb.wms.common.config.CacheConfig;
 import com.kb.wms.common.exception.BusinessException;
 import com.kb.wms.common.exception.ErrorCode;
 import com.kb.wms.dashboard.application.port.in.hq.HqDashboardUseCase;
@@ -29,6 +31,7 @@ import com.kb.wms.warehouse.application.port.in.WarehouseUseCase;
 
 import lombok.RequiredArgsConstructor;
 
+/** 결과는 조회 조건별로 30초 캐시한다(ADR-045). 만료 직후 동시에 들어온 요청은 한 번만 계산한다. */
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
@@ -51,6 +54,7 @@ public class HqDashboardService implements HqDashboardUseCase {
     private final WarehouseUseCase warehouseUseCase;
 
     @Override
+    @Cacheable(cacheNames = CacheConfig.HQ_DASHBOARD_SUMMARY, sync = true)
     public HqDashboardSummary getSummary(HqSummaryQuery query) {
         YearMonth month = query.month() != null ? query.month() : YearMonth.now();
         int expiringWithinDays = query.expiringWithinDays() != null
@@ -79,6 +83,7 @@ public class HqDashboardService implements HqDashboardUseCase {
     }
 
     @Override
+    @Cacheable(cacheNames = CacheConfig.HQ_DASHBOARD_TRENDS, sync = true)
     public HqDashboardTrends getTrends(HqTrendsQuery query) {
         int months = query.months() != null ? query.months() : DEFAULT_TREND_MONTHS;
         if (months < 1 || months > MAX_TREND_MONTHS) {
