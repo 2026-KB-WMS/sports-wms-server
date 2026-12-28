@@ -48,12 +48,15 @@ public class InventoryLotPersistenceAdapter implements InventoryLotRepository {
                         lot.getStatus())
                 .minus(InventorySkuSummaryRecorder
                         .contribution(beforeOnHand, beforeAllocated, saved.getQualityStatus(), lot.getStatus()));
-        Long warehouseId = inventoryLotJpaRepository.findWarehouseIdBySectionId(saved.getSectionId()).orElseThrow();
-        summaryRecorder.add(lot.getSkuId(), warehouseId, saved.getSectionId(), delta, current == null);
+        summaryRecorder.add(lot.getSkuId(), saved.getSectionId(), delta, current == null);
         // 창고×로트 소속(ADR-038)은 그 창고에 이 로트의 재고 행이 처음 생길 때 넣는다. 재고 행을 만드는 입고는
         // 로트를 잠근 뒤 저장하므로(ADR-006) 같은 로트·창고 소속을 동시에 넣지 않는다.
-        if (current == null && !lotWarehouseJpaRepository.existsByWarehouseIdAndLotId(warehouseId, lot.getLotId())) {
-            lotWarehouseJpaRepository.save(LotWarehouseJpaEntity.of(warehouseId, lot.getLotId(), lot.getExpiryDate()));
+        if (current == null) {
+            Long warehouseId = inventoryLotJpaRepository.findWarehouseIdBySectionId(saved.getSectionId()).orElseThrow();
+            if (!lotWarehouseJpaRepository.existsByWarehouseIdAndLotId(warehouseId, lot.getLotId())) {
+                lotWarehouseJpaRepository.save(
+                        LotWarehouseJpaEntity.of(warehouseId, lot.getLotId(), lot.getExpiryDate()));
+            }
         }
         return saved;
     }
@@ -66,6 +69,14 @@ public class InventoryLotPersistenceAdapter implements InventoryLotRepository {
     @Override
     public Optional<Long> findSectionIdById(Long inventoryLotId) {
         return inventoryLotJpaRepository.findSectionIdById(inventoryLotId);
+    }
+
+    @Override
+    public List<Long> findSectionIdsByIds(Collection<Long> inventoryLotIds) {
+        if (inventoryLotIds == null || inventoryLotIds.isEmpty()) {
+            return List.of();
+        }
+        return inventoryLotJpaRepository.findSectionIdsByIds(inventoryLotIds);
     }
 
     @Override

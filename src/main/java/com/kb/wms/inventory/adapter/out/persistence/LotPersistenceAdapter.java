@@ -43,9 +43,7 @@ public class LotPersistenceAdapter implements LotRepository {
                                 saved.getStatus())
                         .minus(InventorySkuSummaryRecorder.contribution(row.getOnHandQuantity(),
                                 row.getAllocatedQuantity(), row.getQualityStatus(), before));
-                summaryRecorder.add(saved.getSkuId(),
-                        inventoryLotJpaRepository.findWarehouseIdBySectionId(row.getSectionId()).orElseThrow(),
-                        row.getSectionId(), delta, false);
+                summaryRecorder.add(saved.getSkuId(), row.getSectionId(), delta, false);
             }
         }
         return saved;

@@ -323,7 +323,7 @@ class InventoryStockServiceTest {
     @DisplayName("피킹 수량만큼 보유·할당 수량을 차감하고 구역 사용 용량을 비운다")
     void ship_fullyPicked_success() {
         InventoryLot lot = lotWith(1L, 10L, 5L, 100L, 30L);
-        when(inventoryLotRepository.findSectionIdById(1L)).thenReturn(Optional.of(lot.getSectionId()));
+        when(inventoryLotRepository.findSectionIdsByIds(List.of(1L))).thenReturn(List.of(lot.getSectionId()));
         StockShipCommand command = new StockShipCommand(1L, 30L, 30L, 7L, 9L);
         when(inventoryLotRepository.findAllByIdsForUpdate(List.of(1L))).thenReturn(List.of(lot));
         when(inventoryLotRepository.save(any(InventoryLot.class))).thenAnswer(invocation -> invocation.getArgument(0));
@@ -337,10 +337,25 @@ class InventoryStockServiceTest {
     }
 
     @Test
+    @DisplayName("같은 구역의 재고 여러 개를 피킹하면 구역 사용 용량은 합쳐서 한 번만 비운다")
+    void ship_sameSection_vacatesOnce() {
+        InventoryLot first = lotWith(1L, 10L, 5L, 100L, 30L);
+        InventoryLot second = lotWith(2L, 10L, 6L, 100L, 20L);
+        when(inventoryLotRepository.findSectionIdsByIds(List.of(1L, 2L))).thenReturn(List.of(10L));
+        when(inventoryLotRepository.findAllByIdsForUpdate(List.of(1L, 2L))).thenReturn(List.of(first, second));
+        when(inventoryLotRepository.save(any(InventoryLot.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        inventoryStockService.ship(List.of(
+                new StockShipCommand(1L, 30L, 30L, 7L, 9L), new StockShipCommand(2L, 20L, 15L, 7L, 9L)));
+
+        verify(sectionCapacityPort).vacate(10L, 45L);
+    }
+
+    @Test
     @DisplayName("할당 수량보다 적게 피킹하면 부족분은 해제되고 피킹분만 출고 처리된다")
     void ship_shortPicked_releasesShortage() {
         InventoryLot lot = lotWith(1L, 10L, 5L, 100L, 30L);
-        when(inventoryLotRepository.findSectionIdById(1L)).thenReturn(Optional.of(lot.getSectionId()));
+        when(inventoryLotRepository.findSectionIdsByIds(List.of(1L))).thenReturn(List.of(lot.getSectionId()));
         StockShipCommand command = new StockShipCommand(1L, 30L, 20L, 7L, 9L);
         when(inventoryLotRepository.findAllByIdsForUpdate(List.of(1L))).thenReturn(List.of(lot));
         when(inventoryLotRepository.save(any(InventoryLot.class))).thenAnswer(invocation -> invocation.getArgument(0));
@@ -356,7 +371,7 @@ class InventoryStockServiceTest {
     @DisplayName("피킹 수량이 할당 수량보다 크면 VALIDATION_ERROR 예외를 던진다")
     void ship_pickedExceedsAllocated() {
         InventoryLot lot = lotWith(1L, 10L, 5L, 100L, 30L);
-        when(inventoryLotRepository.findSectionIdById(1L)).thenReturn(Optional.of(lot.getSectionId()));
+        when(inventoryLotRepository.findSectionIdsByIds(List.of(1L))).thenReturn(List.of(lot.getSectionId()));
         StockShipCommand command = new StockShipCommand(1L, 30L, 40L, 7L, 9L);
         when(inventoryLotRepository.findAllByIdsForUpdate(List.of(1L))).thenReturn(List.of(lot));
 
@@ -370,7 +385,7 @@ class InventoryStockServiceTest {
     @DisplayName("재고의 할당 수량이 요청한 출고 할당 수량보다 적으면 CONFLICT 예외를 던진다")
     void ship_insufficientAllocated() {
         InventoryLot lot = lotWith(1L, 10L, 5L, 100L, 10L);
-        when(inventoryLotRepository.findSectionIdById(1L)).thenReturn(Optional.of(lot.getSectionId()));
+        when(inventoryLotRepository.findSectionIdsByIds(List.of(1L))).thenReturn(List.of(lot.getSectionId()));
         StockShipCommand command = new StockShipCommand(1L, 30L, 30L, 7L, 9L);
         when(inventoryLotRepository.findAllByIdsForUpdate(List.of(1L))).thenReturn(List.of(lot));
 
