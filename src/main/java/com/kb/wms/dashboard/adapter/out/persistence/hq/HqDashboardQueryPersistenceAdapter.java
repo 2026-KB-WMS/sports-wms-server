@@ -129,11 +129,13 @@ public class HqDashboardQueryPersistenceAdapter implements HqDashboardQueryRepos
     }
 
     @Override
-    public Map<Long, FlowCount> findOutboundInProgressByWarehouse() {
-        Map<Long, FlowCount> byWarehouse = new HashMap<>();
-        for (Object[] row : entityManager.createQuery("select so.warehouseId, count(distinct o.outboundId), coalesce(sum("
+    public Map<Long, FlowCount> findOutboundInProgressByWarehouse(Long warehouseId) {
+        TypedQuery<Object[]> query = entityManager.createQuery("select so.warehouseId, count(distinct o.outboundId), coalesce(sum("
                 + OUTBOUND_QUANTITY + "), 0L) " + OUTBOUND_FROM + "where o.status in (" + OUTBOUND_IN_PROGRESS + ")"
-                + " group by so.warehouseId", Object[].class).getResultList()) {
+                + warehouseFilter("so.warehouseId", warehouseId) + " group by so.warehouseId", Object[].class);
+        bindWarehouse(query, warehouseId);
+        Map<Long, FlowCount> byWarehouse = new HashMap<>();
+        for (Object[] row : query.getResultList()) {
             byWarehouse.put(longOf(row[0]), new FlowCount(longOf(row[1]), longOf(row[2])));
         }
         return byWarehouse;
@@ -299,15 +301,15 @@ public class HqDashboardQueryPersistenceAdapter implements HqDashboardQueryRepos
      * 만들어지므로 창고 수도 상태 없이 센다.
      */
     private Long countLowStockSkusAcrossWarehouses() {
-        return (long) entityManager.createQuery("""
-                select ls.skuId from InventoryLowStockJpaEntity ls
-                join ProductSkuJpaEntity s on s.skuId = ls.skuId
-                group by ls.skuId, s.safetyStockQuantity
-                having count(ls) = (select count(w) from WarehouseJpaEntity w)
-                   and sum(ls.availableQuantity) < s.safetyStockQuantity
-                """, Long.class)
-                .getResultList()
-                .size();
+        return count("""
+                select count(low.skuId) from (
+                    select ls.skuId as skuId from InventoryLowStockJpaEntity ls
+                    join ProductSkuJpaEntity s on s.skuId = ls.skuId
+                    group by ls.skuId, s.safetyStockQuantity
+                    having count(ls) = (select count(w) from WarehouseJpaEntity w)
+                       and sum(ls.availableQuantity) < s.safetyStockQuantity
+                ) low
+                """);
     }
 
     /** 창고별로 가용 재고가 안전 재고 미만인 SKU 수(창고 필터를 준 low-stock 조회와 같다). */

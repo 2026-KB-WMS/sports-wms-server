@@ -65,7 +65,7 @@ public class HqDashboardService implements HqDashboardUseCase {
         }
 
         YearMonth previous = month.minusMonths(1);
-        Map<Long, FlowCount> outboundInProgress = dashboardQueryRepository.findOutboundInProgressByWarehouse();
+        Map<Long, FlowCount> outboundInProgress = dashboardQueryRepository.findOutboundInProgressByWarehouse(null);
         return new HqDashboardSummary(
                 month,
                 dashboardQueryRepository.findPendingCounts(),
@@ -76,7 +76,7 @@ public class HqDashboardService implements HqDashboardUseCase {
                         dashboardQueryRepository.findInboundCompleted(previous, null)),
                 new FlowTotals(
                         dashboardQueryRepository.findOutboundCompleted(month, null),
-                        inProgressOf(outboundInProgress, null),
+                        totalOf(outboundInProgress),
                         dashboardQueryRepository.findOutboundCompleted(previous, null)),
                 storeOrderStats(dashboardQueryRepository.countStoreOrdersByStatus(month)),
                 dashboardQueryRepository.findWarehouseRows(month, outboundInProgress));
@@ -103,7 +103,7 @@ public class HqDashboardService implements HqDashboardUseCase {
         }
         FlowCount inboundInProgress = dashboardQueryRepository.findInboundInProgress(warehouseId);
         FlowCount outboundInProgress =
-                inProgressOf(dashboardQueryRepository.findOutboundInProgressByWarehouse(), warehouseId);
+                totalOf(dashboardQueryRepository.findOutboundInProgressByWarehouse(warehouseId));
 
         List<MonthlyFlow> items = new ArrayList<>();
         for (YearMonth month = from; !month.isAfter(current); month = month.plusMonths(1)) {
@@ -133,11 +133,8 @@ public class HqDashboardService implements HqDashboardUseCase {
         return new StoreOrderStats(total, byStatus, completionRate);
     }
 
-    /** 창고별 진행중에서 한 창고 값을, {@code warehouseId}가 null이면 전 창고 합을 고른다. 출고는 창고 하나에만 속한다. */
-    private static FlowCount inProgressOf(Map<Long, FlowCount> byWarehouse, Long warehouseId) {
-        if (warehouseId != null) {
-            return byWarehouse.getOrDefault(warehouseId, new FlowCount(0L, 0L));
-        }
+    /** 창고별 진행중의 합. 출고는 창고 하나에만 속해 겹쳐 세지 않는다. */
+    private static FlowCount totalOf(Map<Long, FlowCount> byWarehouse) {
         long count = 0;
         long quantity = 0;
         for (FlowCount flow : byWarehouse.values()) {
