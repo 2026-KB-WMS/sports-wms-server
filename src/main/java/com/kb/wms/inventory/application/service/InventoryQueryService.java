@@ -3,6 +3,7 @@ package com.kb.wms.inventory.application.service;
 import java.util.List;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.kb.wms.common.paging.CursorCondition;
@@ -43,6 +44,7 @@ public class InventoryQueryService implements InventoryQueryUseCase {
     private final LotRepository lotRepository;
 
     @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public CursorResult<InventorySkuSummary> getInventories(InventorySearchCondition condition, CursorCondition cursor,
                                                             AuthenticatedUser actor) {
         List<Long> scope = actor.warehouseScope(condition.warehouseId());
@@ -53,6 +55,7 @@ public class InventoryQueryService implements InventoryQueryUseCase {
     }
 
     @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public CursorResult<InventorySectionSummary> getInventoriesBySection(InventorySectionSearchCondition condition,
                                                                          CursorCondition cursor,
                                                                          AuthenticatedUser actor) {
@@ -76,6 +79,7 @@ public class InventoryQueryService implements InventoryQueryUseCase {
     }
 
     @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public CursorResult<InventoryLotView> searchInventoriesByLot(InventoryLotSearchCondition condition,
                                                                  CursorCondition cursor, AuthenticatedUser actor) {
         return inventoryQueryRepository.findLotViews(scopedLotCondition(condition, actor), cursor);
@@ -100,6 +104,7 @@ public class InventoryQueryService implements InventoryQueryUseCase {
     }
 
     @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public CursorResult<LowStockItem> getLowStock(LowStockSearchCondition condition, CursorCondition cursor,
                                                   AuthenticatedUser actor) {
         // 안전 재고는 SKU마다 하나라, 여러 창고를 합산하면 한 창고의 부족이 다른 창고 재고에 가려진다
@@ -113,6 +118,7 @@ public class InventoryQueryService implements InventoryQueryUseCase {
     }
 
     @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public CursorResult<InventoryTransactionView> getTransactions(InventoryTransactionSearchCondition condition,
                                                                   CursorCondition cursor, AuthenticatedUser actor) {
         List<Long> scope = scopeOf(actor, condition.warehouseId(), condition.sectionId());

@@ -12,6 +12,7 @@ import java.util.Map;
 
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.kb.wms.common.config.CacheConfig;
@@ -34,7 +35,7 @@ import lombok.RequiredArgsConstructor;
 /** 결과는 조회 조건별로 30초 캐시한다(ADR-045). 만료 직후 동시에 들어온 요청은 한 번만 계산한다. */
 @Service
 @RequiredArgsConstructor
-@Transactional(readOnly = true)
+@Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
 public class HqDashboardService implements HqDashboardUseCase {
 
     static final int DEFAULT_EXPIRING_WITHIN_DAYS = 30;

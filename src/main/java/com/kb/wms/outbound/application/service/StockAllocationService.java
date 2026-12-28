@@ -13,6 +13,7 @@ import java.util.TreeMap;
 import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.kb.wms.common.exception.BusinessException;
@@ -177,6 +178,7 @@ public class StockAllocationService implements StockAllocationUseCase {
     }
 
     @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public CursorResult<StockAllocationSummary> searchAllocations(StockAllocationSearchCondition condition,
                                                                   CursorCondition cursor, AuthenticatedUser actor) {
         List<Long> scope = actor.warehouseScope(condition.warehouseId());

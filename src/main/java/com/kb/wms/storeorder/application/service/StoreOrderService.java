@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Set;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.kb.wms.common.documentno.DocumentNoIssuer;
@@ -123,6 +124,7 @@ public class StoreOrderService implements StoreOrderUseCase {
     }
 
     @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public CursorResult<StoreOrderListItem> getStoreOrders(StoreOrderSearchCondition condition, CursorCondition cursor) {
         return searchStoreOrders(condition, cursor);
     }
@@ -132,6 +134,7 @@ public class StoreOrderService implements StoreOrderUseCase {
      * 지점·창고를 필터로 지정하면 담당 범위여야 하고(아니면 403), 본사 관리자는 이 조회를 쓰지 않는다(403).
      */
     @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public CursorResult<StoreOrderListItem> getMyStoreOrders(StoreOrderSearchCondition condition, CursorCondition cursor,
                                                            AuthenticatedUser actor) {
         List<Long> storeScope = null;

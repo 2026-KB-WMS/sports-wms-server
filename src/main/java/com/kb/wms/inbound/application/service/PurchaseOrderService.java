@@ -13,6 +13,7 @@ import java.util.TreeMap;
 import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.kb.wms.common.documentno.DocumentNoIssuer;
@@ -122,6 +123,7 @@ public class PurchaseOrderService implements PurchaseOrderUseCase {
     }
 
     @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public CursorResult<PurchaseOrderSummary> getPurchaseOrders(PurchaseOrderSearchCondition condition,
                                                                 CursorCondition cursor, AuthenticatedUser actor) {
         List<Long> scope = actor.warehouseScope(condition.warehouseId());

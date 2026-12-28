@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Objects;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.kb.wms.common.exception.BusinessException;
@@ -48,6 +49,7 @@ public class LotService implements LotUseCase {
      * 존재 확인은 조회 전용 포트(InventoryQueryRepository)의 읽기 쿼리로 하며 다른 도메인 서비스를 거치지 않는다.
      */
     @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public CursorResult<LotSummary> getLots(LotSearchCondition condition, CursorCondition cursor, AuthenticatedUser actor) {
         if (condition.skuId() != null && !inventoryQueryRepository.existsSku(condition.skuId())) {
             throw new BusinessException(InventoryErrorCode.SKU_NOT_FOUND);
