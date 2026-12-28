@@ -9,7 +9,7 @@
 ## 결정
 - `inventory_low_stock`(warehouse_id, sku_id, available_quantity, shortage_quantity)를 둔다. **안전 재고보다 가용 재고가 적은 (창고, SKU)만** 행이 있다. 재고가 없는 SKU도 가용 0으로 들어가고, 비활성 SKU와 안전 재고 0인 SKU는 없다. 가용 수량은 합계 테이블 값이다.
 - 행은 차이를 더하지 않고 **(창고, SKU) 단위로 지우고 다시 계산한다**(`InventoryLowStockRecorder.refresh`). 다시 계산하는 때:
-  - 재고: 합계를 반영한 직후, 가용 수량이 바뀐 (SKU, 창고)만(`InventorySkuSummaryRecorder`, 커밋 직전).
+  - 재고: 합계를 반영한 직후, 가용 수량이 바뀐 (SKU, 창고)만(`InventorySkuSummaryRecorder`, 커밋 직전). 7개 이상이면 DELETE 전체, INSERT 전체 순서로 묶어 보낸다([ADR-036](036-inventory-sku-summary.md), 2026-12-28 개정). 같은 (SKU, 창고)는 앞서 잠근 합계 행에서 이미 줄을 서므로 순서를 나눠도 겹치지 않는다.
   - 상품: SKU 등록, 안전 재고 변경, SKU 활성·비활성 변경, 상품 비활성화로 SKU가 비활성화될 때. 모든 창고의 그 SKU.
   - 창고: 창고 등록. 그 창고의 모든 SKU.
 - 상품·창고 도메인은 아웃바운드 포트(`LowStockRefreshPort`)로 재고 도메인 유스케이스(`InventoryLowStockUseCase`)를 같은 트랜잭션에서 부른다.
