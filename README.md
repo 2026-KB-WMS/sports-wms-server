@@ -156,6 +156,7 @@ JSON 필드명은 모두 camelCase입니다.
 
 명세와 결정 문서는 레포의 [`docs/`](docs/README.md)가 기준입니다. 어떤 문서가 레포 기준이고 어떤 문서가 아직 Notion에 있는지는 [`docs/README.md`](docs/README.md)의 표를 먼저 확인하세요.
 
+- [시스템 아키텍처](docs/architecture.md)
 - [ADR (기술 결정 기록)](docs/adr/README.md)
 - [공통 API 규칙](docs/api/conventions.md)
 - [인가 규칙·역할 매트릭스](docs/api/authorization.md)
@@ -164,7 +165,6 @@ JSON 필드명은 모두 camelCase입니다.
 
 아직 Notion에 있는 문서:
 
-- [시스템 아키텍처](https://app.notion.com/p/3e3d0c80e04a81dcbe53d5a948ffe16c)
 - [API 명세](https://app.notion.com/p/3ded0c80e04a81f08735f051bfbc77ab)
 - [ERD 데이터 사전](https://app.notion.com/p/3dfd0c80e04a81eaa6b9c3a78fad349a) (컬럼 정의의 실제 기준은 Flyway SQL)
 
