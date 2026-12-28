@@ -1,5 +1,6 @@
 package com.kb.wms.inventory.adapter.out.persistence;
 
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -32,6 +33,12 @@ import lombok.RequiredArgsConstructor;
 public class InventorySkuSummaryRecorder {
 
     private static final Object PENDING_KEY = InventorySkuSummaryRecorder.class;
+
+    /**
+     * 이보다 적으면 한 건씩 보낸다. MySQL 드라이버는 묶음마다 왕복 4회(읽기 전용 확인 2회, 다중 문장 켜고 끄기)를
+     * 더 쓰고 합계 행 확인에도 1회가 들어, 6건까지는 묶어도 왕복이 줄지 않는다.
+     */
+    static final int MIN_BATCH_SIZE = 7;
 
     private static final String UPDATE = """
             update inventory_sku_summary
@@ -109,9 +116,10 @@ public class InventorySkuSummaryRecorder {
         Map<Key, Delta> bySku = sumBySkuAndWarehouse(pending);
         // 안전 재고를 바꾸는 트랜잭션과 잠금 순서를 맞추려고 SKU 행을 합계보다 먼저 잠근다(ADR-040).
         lowStockRecorder.lockSkus(bySku.keySet().stream().map(Key::skuId).distinct().toList());
-        bySku.forEach(this::apply);
-        pending.forEach(this::applySection);
-        bySku.forEach(this::refreshLowStock);
+        applyAll(bySku);
+        applyAllSections(pending);
+        lowStockRecorder.refreshAll(bySku.entrySet().stream()
+                .filter(e -> e.getValue().available() != 0).map(Map.Entry::getKey).toList());
         pending.clear();
     }
 
@@ -168,6 +176,40 @@ public class InventorySkuSummaryRecorder {
         }
     }
 
+    /**
+     * 합계 행이 모두 있으면 UPDATE를 키 순서 그대로 묶어 보낸다. 없는 행이 하나라도 있으면 전부 한 건씩 처리한다.
+     * 없는 행만 나중에 만들면 합계 행을 잠그는 순서가 키 순서와 달라져 데드락이 날 수 있다.
+     */
+    private void applyAll(Map<Key, Delta> deltas) {
+        if (deltas.size() < MIN_BATCH_SIZE || !allExist("inventory_sku_summary", "sku_id, warehouse_id",
+                deltas.keySet().stream().map(k -> new Object[] {k.skuId(), k.warehouseId()}).toList())) {
+            deltas.forEach(this::apply);
+            return;
+        }
+        jdbcTemplate.batchUpdate(UPDATE,
+                deltas.entrySet().stream().map(e -> updateArgs(e.getKey(), e.getValue())).toList());
+    }
+
+    /** {@link #applyAll}의 구역 합계 판. */
+    private void applyAllSections(Map<SectionKey, Delta> deltas) {
+        if (deltas.size() < MIN_BATCH_SIZE || !allExist("inventory_section_summary", "section_id, sku_id",
+                deltas.keySet().stream().map(k -> new Object[] {k.sectionId(), k.skuId()}).toList())) {
+            deltas.forEach(this::applySection);
+            return;
+        }
+        jdbcTemplate.batchUpdate(SECTION_UPDATE,
+                deltas.entrySet().stream().map(e -> updateSectionArgs(e.getKey(), e.getValue())).toList());
+    }
+
+    /** 합계 행은 한 번 생기면 지우지 않으므로, 잠그지 않고 확인해도 뒤의 UPDATE 때까지 유효하다. */
+    private boolean allExist(String table, String keyColumns, List<Object[]> keys) {
+        String in = String.join(",", keys.stream().map(k -> "(?, ?)").toList());
+        Long count = jdbcTemplate.queryForObject(
+                "select count(*) from " + table + " where (" + keyColumns + ") in (" + in + ")", Long.class,
+                keys.stream().flatMap(Arrays::stream).toArray());
+        return count != null && count == keys.size();
+    }
+
     private void apply(Key key, Delta d) {
         if (update(key, d) > 0) {
             return;
@@ -194,8 +236,12 @@ public class InventorySkuSummaryRecorder {
     }
 
     private int update(Key key, Delta d) {
-        return jdbcTemplate.update(UPDATE, d.total(), d.available(), d.allocated(), d.defective(),
-                d.sound(), d.quarantined(), d.disposed(), d.expired(), key.skuId(), key.warehouseId());
+        return jdbcTemplate.update(UPDATE, updateArgs(key, d));
+    }
+
+    private static Object[] updateArgs(Key key, Delta d) {
+        return new Object[] {d.total(), d.available(), d.allocated(), d.defective(),
+                d.sound(), d.quarantined(), d.disposed(), d.expired(), key.skuId(), key.warehouseId()};
     }
 
     private void applySection(SectionKey key, Delta d) {
@@ -212,8 +258,11 @@ public class InventorySkuSummaryRecorder {
     }
 
     private int updateSection(SectionKey key, Delta d) {
-        return jdbcTemplate.update(SECTION_UPDATE, d.total(), d.available(), d.allocated(), d.defective(),
-                key.sectionId(), key.skuId());
+        return jdbcTemplate.update(SECTION_UPDATE, updateSectionArgs(key, d));
+    }
+
+    private static Object[] updateSectionArgs(SectionKey key, Delta d) {
+        return new Object[] {d.total(), d.available(), d.allocated(), d.defective(), key.sectionId(), key.skuId()};
     }
 
     record Key(Long skuId, Long warehouseId) implements Comparable<Key> {

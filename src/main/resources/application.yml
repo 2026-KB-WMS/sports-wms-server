@@ -3,7 +3,8 @@ spring:
     name: wms-server
 
   datasource:
-    url: jdbc:mysql://localhost:3306/wms?serverTimezone=Asia/Seoul&characterEncoding=UTF-8
+    # rewriteBatchedStatements: 없으면 batchUpdate도 한 건씩 전송된다(ADR-036). URL을 따로 지정하는 환경에도 넣는다.
+    url: jdbc:mysql://localhost:3306/wms?serverTimezone=Asia/Seoul&characterEncoding=UTF-8&rewriteBatchedStatements=true
     username: wms
     password: wms
     driver-class-name: com.mysql.cj.jdbc.Driver
