@@ -39,8 +39,7 @@ public class InventoryLowStockRecorder implements InventoryLowStockRepository {
     private final JdbcTemplate jdbcTemplate;
     private final EntityManager entityManager;
 
-    /** MySQL이면 공유 잠금(for share). 테스트 DB(H2)는 이 구문이 없어 배타 잠금으로 대신한다. */
-    private volatile String lockClause;
+    private volatile Boolean mySql;
 
     @Override
     public void refresh(Long skuId, Long warehouseId) {
@@ -62,6 +61,11 @@ public class InventoryLowStockRecorder implements InventoryLowStockRepository {
             insert.append(" and w.warehouse_id = ?");
             args.add(warehouseId);
         }
+        // READ COMMITTED의 INSERT ... SELECT는 원본 행을 잠그지 않는다(ADR-046). SKU·창고 행을 직접 잠가, 창고 등록과
+        // 안전 재고 변경이 겹쳐도 서로의 변경을 놓치지 않게 한다. 테스트 DB(H2)는 이 구문이 없어 뺀다.
+        if (isMySql()) {
+            insert.append(" for share of s, w");
+        }
         jdbcTemplate.update(delete.toString(), args.toArray());
         jdbcTemplate.update(insert.toString(), args.toArray());
     }
@@ -76,12 +80,16 @@ public class InventoryLowStockRecorder implements InventoryLowStockRepository {
                 + lockClause(), Long.class, skuIds.toArray());
     }
 
+    /** MySQL이면 공유 잠금(for share). 테스트 DB(H2)는 이 구문이 없어 배타 잠금으로 대신한다. */
     private String lockClause() {
-        if (lockClause == null) {
-            String product = jdbcTemplate.execute(
-                    (ConnectionCallback<String>) c -> c.getMetaData().getDatabaseProductName());
-            lockClause = "MySQL".equalsIgnoreCase(product) ? "for share" : "for update";
+        return isMySql() ? "for share" : "for update";
+    }
+
+    boolean isMySql() {
+        if (mySql == null) {
+            mySql = "MySQL".equalsIgnoreCase(jdbcTemplate.execute(
+                    (ConnectionCallback<String>) c -> c.getMetaData().getDatabaseProductName()));
         }
-        return lockClause;
+        return mySql;
     }
 }
