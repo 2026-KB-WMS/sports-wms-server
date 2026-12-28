@@ -19,7 +19,7 @@ python scripts/perf/measure_api.py --label after --out after.json --compare befo
 
 - 대상마다 워밍업 5회 후 `--repeat`(기본 30)회를 호출하고, 같은 구간의 로그에서 중앙값과 p95를 구한다.
 - 측정 대상은 스크립트의 `TARGETS`에 있다. 다른 API를 재려면 `(이름, 호출 경로, 로그 경로 패턴)`을 추가한다.
-- 전제: 컨테이너 이름이 `wms-app`이고 `ApiTimingFilter` 로그가 보여야 한다. 데이터는 `scripts/perf/seed_perf_small.py`로 만든 소규모 데이터(SKU 1,000개)다.
+- 전제: 컨테이너 이름이 `wms-app`이고 `ApiTimingFilter` 로그가 보여야 한다. 데이터는 `scripts/perf/data/seed_perf_small.py`로 만든 소규모 데이터(SKU 1,000개)다.
 - 전후 비교는 **같은 데이터, 같은 환경, 같은 반복 횟수**여야 한다. 서버에 다른 요청이 섞이지 않게 쓰지 않을 때 실행한다.
 - 쿼리 내용은 `WMS_APILOG_SHOWQUERIES`(docker-compose 기본 켜짐)로 콘솔에서 확인한다. 같은 모양의 쿼리가 `where x.id=?`로 반복되면 N+1이다.
 

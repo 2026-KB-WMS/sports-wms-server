@@ -2,7 +2,7 @@
 -- 개발 DB가 아닌 측정 전용 DB(wms_perf)에서만 실행한다. API 시드(seed_perf_small.py) 뒤에 실행한다.
 -- 순서: seed_perf_small.py → 이 파일 → bulk_load_medium_orders.sql → rebuild_derived.sql(파생 데이터. 빼먹으면 목록이 틀린 결과를 낸다)
 --
---   docker exec -i wms-db mysql -uroot -proot wms_perf < scripts/perf/bulk_load_medium.sql
+--   docker exec -i wms-db mysql -uroot -p<비밀번호> wms_perf < scripts/perf/data/bulk_load_medium.sql
 --
 -- 만드는 것(기본값): SKU가 합쳐서 5만 개가 되도록 상품·SKU를 채우고, 새 SKU마다 로트 8개와 재고 행,
 -- 재고 이력 합계가 1천만 건이 되도록 로트마다 같은 수의 이력을 만든다.
