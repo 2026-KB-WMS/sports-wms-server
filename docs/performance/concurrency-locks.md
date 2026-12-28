@@ -3,6 +3,7 @@
 어디에 어떤 락이 걸려 있는지와, 락이 아닌 방식(유니크 제약)으로 막는 곳을 정리한다. 기술 결정의 배경은 [ADR-006](../adr/006-inventory-pessimistic-lock.md), 검증 계획은 [`scenario/performance.md`](../scenario/performance.md) S4에 있다.
 
 - 기준은 코드다(2026-11-15 `develop` 기준, 재고 잠금 순서와 합계 행은 2026-12-28에 갱신). 락을 추가·제거하면 이 문서를 같이 고친다.
+- DB 격리 수준은 READ COMMITTED다. 없는 행을 잠글 때 생기는 갭 잠금 데드락을 피하려는 것이다([ADR-046](../adr/046-read-committed-isolation.md), #450). §4의 스냅샷 관련 기록은 REPEATABLE READ였을 때의 결과다.
 - 업무 행은 JPA `@Lock(PESSIMISTIC_WRITE)`(`SELECT ... FOR UPDATE`)로 잠근다. 합계 행은 `UPDATE`·`INSERT`가 거는 행 락에 맡기고, 재고 합계를 반영할 때의 SKU 행만 공유 잠금(`FOR SHARE`)이다(§1-1). 낙관적 락(`@Version`)은 쓰지 않는다.
 - 순서는 2026-11-15에 서비스 코드를 읽어 채웠다. 호출 체인 끝까지 따라가지 않은 곳은 "잠금 없이 조회" 정도로만 적었다.
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""S4 동시성 정합성 실행 (docs/scenario/performance.md S4, 4-1 ~ 4-13).
+"""S4 동시성 정합성 실행 (docs/scenario/performance.md S4, 4-1 ~ 4-16).
 
 서버 API만 호출한다. 경합마다 새 재고·발주를 만들고, 같은 순간에 요청 N건을 보낸 뒤
 상태와 수량이 맞는지 확인한다. 모든 시나리오 끝에 DB의 데드락 누적 건수(information_schema.INNODB_METRICS
@@ -519,6 +519,28 @@ def s_4_15(env):
         (lambda oid=oid: env.client.request('PATCH', '/orders/%d/cancel' % oid, {'reason': 'S4 취소'}, env.hq))])
 
 
+def s_4_16(env):
+    """서로 다른 SKU를 동시에 할당해 모두 안전 재고 미만이 된다. 재고 부족 행을 넣을 때 갭 잠금 데드락이 나는지 본다(#450)."""
+    skus = sorted({env.next_sku() for _ in range(10)})
+    rounds = 5
+    for sku in skus:
+        env.stock(sku, rounds)
+    results = []
+    for _ in range(rounds):
+        orders = []
+        for sku in skus:
+            # 안전 재고를 지금 가용 수량과 같게 두면 1개만 할당해도 새로 부족해진다.
+            env.api.patch('/products/skus/%d' % sku, {'safetyStockQuantity': env.sku_total(sku)['availableQuantity']}, env.hq)
+            oid = env.store_order(sku, 1)
+            env.approve_assign(oid)
+            orders.append(oid)
+        results += fire([lambda o=o: env.client.request('POST', '/allocations', {'storeOrderId': o}, env.manager)
+                         for o in orders])
+    success = sum(1 for s, _ in results if 0 < s < 300)
+    return {'tally': tally(results), 'ok': success == len(results),
+            'detail': 'SKU %d개 × %d라운드, 성공 %d / %d' % (len(skus), rounds, success, len(results))}
+
+
 SCENARIOS = [
     ('4-1', '서로 다른 발주 20건 동시 할당(가용 100, 수량 10씩)', s_4_1),
     ('4-2', '같은 발주 할당 20건', s_4_2),
@@ -535,6 +557,7 @@ SCENARIOS = [
     ('4-13', '업무 번호 채번(입고·창고 발주·지점 발주·출고 동시 등록)', s_4_13),
     ('4-14', '발주 부분 종결 vs 출고 생성', s_4_14),
     ('4-15', '발주 부분 종결 vs 발주 취소', s_4_15),
+    ('4-16', '서로 다른 SKU 동시 할당으로 새로 부족해짐', s_4_16),
 ]
 
 

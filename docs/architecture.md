@@ -103,6 +103,7 @@ sequenceDiagram
 - 서비스별 락 목록과 데드락 점검 기록은 [`performance/concurrency-locks.md`](performance/concurrency-locks.md)에 있다.
 - 업무 번호는 종류별 번호표 행을 잠가 발급한다([ADR-034](adr/034-document-no-sequence.md)).
 - 잠금 실패는 409 `LOCK_CONFLICT`이며, 같은 요청을 다시 보내면 성공할 수 있다([ADR-035](adr/035-lock-conflict-error-code.md)).
+- DB 격리 수준은 READ COMMITTED다([ADR-046](adr/046-read-committed-isolation.md)).
 - H2에서는 드러나지 않고 MySQL에서만 나는 문제가 있었다. 락을 바꾸면 MySQL에서도 확인한다([S4 결과](performance/s4-mysql-results.md)).
 
 ## 6. 조회 성능

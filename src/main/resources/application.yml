@@ -7,6 +7,9 @@ spring:
     username: wms
     password: wms
     driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      # MySQL 기본값(REPEATABLE READ)의 갭 잠금 때문에 서로 다른 SKU끼리 데드락이 난다(ADR-046). prod 프로필에도 적용된다.
+      transaction-isolation: TRANSACTION_READ_COMMITTED
 
   jackson:
     time-zone: Asia/Seoul
