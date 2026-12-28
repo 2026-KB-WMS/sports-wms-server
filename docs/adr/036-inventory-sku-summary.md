@@ -12,7 +12,7 @@
   - `InventoryLotPersistenceAdapter.save`: 저장 전후 재고 행의 기여분 차이.
   - `LotPersistenceAdapter.save`: 로트가 가용 ↔ 비가용으로 바뀌면 그 로트 가용 재고 행의 가용 수량을 옮긴다.
 - **차이는 트랜잭션 동안 모았다가 커밋 직전에 (sku_id, warehouse_id) 순서로 반영한다**(`InventorySkuSummaryRecorder`). 바로 반영하면 여러 SKU를 다루는 두 트랜잭션이 합계 행을 서로 다른 순서로 잠가 데드락이 날 수 있다. 반영 전에 영속성 컨텍스트를 flush해 합계 행이 잠금 순서의 맨 끝이 되게 한다(구역 → 로트 → 재고 행 → 합계).
-- 반영은 `UPDATE ... SET x = x + ?`로 하고, 행이 없으면 INSERT한다. 다른 트랜잭션이 같은 행을 먼저 만들어 중복 키가 나면 UPDATE를 다시 한다. 테스트 DB(H2, PostgreSQL 모드)에서도 돌도록 MySQL 전용 `ON DUPLICATE KEY UPDATE`는 쓰지 않았다.
+- 반영은 `UPDATE ... SET x = x + ?`로 하고, 행이 없으면 INSERT한다. 다른 트랜잭션이 같은 행을 먼저 만들어 중복 키가 나면 UPDATE를 다시 한다. 테스트 DB(H2, PostgreSQL 모드)에서도 돌도록 MySQL 전용 `ON DUPLICATE KEY UPDATE`는 쓰지 않았다. (2026-12-28 개정, #450: MySQL에서는 0으로 채운 행을 `ON DUPLICATE KEY UPDATE`로 만든 뒤 UPDATE한다. 일반 INSERT는 중복 키를 만나면 공유 잠금을 남겨, 같은 (SKU, 창고)의 첫 입고 셋 이상이 겹치면 데드락이 났다. H2는 기존 방식이다. [ADR-046](046-read-committed-isolation.md))
 - 전체 재고 목록은 합계 테이블만 읽는다. SKU 컬럼 정렬은 SKU 테이블 순서로 ID를 고르고, 수량 정렬은 합계 행을 SKU별로 묶어 ID를 고른 뒤 그 SKU의 합계를 읽는다(두 단계 조회).
 - 재고 부족 목록(`GET /inventory/low-stock`)도 재고 행 대신 합계 테이블의 가용 수량을 SKU별로 합산해 안전 재고와 비교한다(#403, 2026-12-16). 가용 기준이 같아 결과는 바뀌지 않는다.
 

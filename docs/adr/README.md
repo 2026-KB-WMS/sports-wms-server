@@ -57,3 +57,4 @@
 | [043](043-inventory-sku-summary-lot-status.md) | SKU×창고 재고 합계에 로트 상태별 보유 수량을 함께 맞춘다 | Accepted | 2026-12-17 |
 | [044](044-outbound-line-sku.md) | 출고 항목은 배정된 발주 항목의 SKU를 직접 저장한다 | Accepted | 2026-12-27 |
 | [045](045-hq-dashboard-cache.md) | 본사 대시보드 결과를 앱 메모리에 30초 캐시한다 | Accepted | 2026-12-27 |
+| [046](046-read-committed-isolation.md) | DB 격리 수준은 READ COMMITTED로 한다 | Accepted | 2026-12-28 |
