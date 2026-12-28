@@ -312,7 +312,7 @@ class HqDashboardQueryPersistenceAdapterTest {
     private void addToSummary(Long sectionId, Long lotId, Long onHand, Long allocated, QualityStatus quality) {
         LotJpaEntity lot = em.find(LotJpaEntity.class, lotId);
         Long warehouseId = em.find(WarehouseSectionJpaEntity.class, sectionId).getWarehouseId();
-        summaryRecorder.add(lot.getSkuId(), warehouseId, sectionId, InventorySkuSummaryRecorder.contribution(
+        summaryRecorder.add(lot.getSkuId(), sectionId, InventorySkuSummaryRecorder.contribution(
                 onHand, allocated, quality, lot.getStatus()), true);
     }
 

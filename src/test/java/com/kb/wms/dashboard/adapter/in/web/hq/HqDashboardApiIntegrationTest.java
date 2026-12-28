@@ -106,7 +106,7 @@ class HqDashboardApiIntegrationTest {
         em.persist(InventoryLotJpaEntity.builder()
                 .sectionId(section.getSectionId()).lotId(lot.getLotId()).onHandQuantity(60L).allocatedQuantity(10L)
                 .qualityStatus(QualityStatus.AVAILABLE).build());
-        summaryRecorder.add(skuId, warehouseId, section.getSectionId(),
+        summaryRecorder.add(skuId, section.getSectionId(),
                 InventorySkuSummaryRecorder.contribution(60L, 10L, QualityStatus.AVAILABLE, LotStatus.AVAILABLE), true);
 
         InboundJpaEntity inbound = InboundJpaEntity.builder()

@@ -222,7 +222,7 @@ class WarehouseDashboardApiIntegrationTest {
                 .sectionId(sectionId).lotId(lot.getLotId()).onHandQuantity(onHand).allocatedQuantity(0L)
                 .qualityStatus(QualityStatus.AVAILABLE).build());
         Long warehouseId = em.find(WarehouseSectionJpaEntity.class, sectionId).getWarehouseId();
-        summaryRecorder.add(skuId, warehouseId, sectionId,
+        summaryRecorder.add(skuId, sectionId,
                 InventorySkuSummaryRecorder.contribution(onHand, 0L, QualityStatus.AVAILABLE, LotStatus.AVAILABLE), true);
     }
 

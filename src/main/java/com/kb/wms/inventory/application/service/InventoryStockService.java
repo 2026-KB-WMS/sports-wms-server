@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -152,16 +153,13 @@ public class InventoryStockService implements InventoryStockUseCase {
     public List<StockLotView> ship(List<StockShipCommand> commands) {
         // 입고와 같은 잠금 순서(구역 → 재고 행)를 지키기 위해, 재고 행의 구역을 먼저 읽어 구역부터 잠근다.
         // 재고 행 전체를 읽으면 그 객체가 영속성 컨텍스트에 남아 아래 lockAll이 낡은 값을 돌려주므로 구역 ID만 읽는다.
-        sectionCapacityPort.lock(commands.stream()
-                .map(StockShipCommand::inventoryLotId).distinct()
-                .map(id -> inventoryLotRepository.findSectionIdById(id)
-                        .orElseThrow(() -> new BusinessException(InventoryErrorCode.INVENTORY_NOT_FOUND,
-                                InventoryErrorCode.INVENTORY_NOT_FOUND.getDefaultMessage() + " (재고 " + id + ")")))
-                .toList());
+        // 없는 재고 행은 lockAll이 NOT_FOUND로 거절한다.
         List<Long> inventoryLotIds = commands.stream().map(StockShipCommand::inventoryLotId).toList();
+        sectionCapacityPort.lock(inventoryLotRepository.findSectionIdsByIds(inventoryLotIds));
         // 합계(ADR-036)를 갱신할 때 최신 로트 상태가 필요해 로트도 잠근다(구역 → 로트 → 재고 행).
         lockLots(inventoryLotRepository.findLotIdsByIds(inventoryLotIds));
         Map<Long, InventoryLot> locked = lockAll(inventoryLotIds);
+        Map<Long, Long> pickedBySection = new TreeMap<>();
         for (StockShipCommand command : commands) {
             requirePositive(command.allocatedQuantity(), "할당 수량");
             if (command.pickedQuantity() < 0 || command.pickedQuantity() > command.allocatedQuantity()) {
@@ -181,13 +179,15 @@ public class InventoryStockService implements InventoryStockUseCase {
             if (command.pickedQuantity() > 0) {
                 long before = inventoryLot.getOnHandQuantity();
                 inventoryLot.ship(command.pickedQuantity());
-                sectionCapacityPort.vacate(inventoryLot.getSectionId(), command.pickedQuantity());
+                pickedBySection.merge(inventoryLot.getSectionId(), command.pickedQuantity(), Long::sum);
                 inventoryTransactionRepository.save(InventoryTransaction.record(
                         inventoryLot.getInventoryLotId(), TransactionType.OUTBOUND, before,
                         inventoryLot.getOnHandQuantity(), ReferenceType.OUTBOUND, command.outboundId(), null,
                         command.userId()));
             }
         }
+        // 용량 증감은 호출마다 구역을 다시 조회하므로 구역별로 모아 한 번씩만 한다.
+        pickedBySection.forEach(sectionCapacityPort::vacate);
         return toViews(saveAll(locked));
     }
 

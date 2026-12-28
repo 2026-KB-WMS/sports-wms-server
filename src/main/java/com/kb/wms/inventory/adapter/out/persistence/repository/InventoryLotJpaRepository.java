@@ -28,6 +28,9 @@ public interface InventoryLotJpaRepository extends JpaRepository<InventoryLotJpa
     @Query("select il.sectionId from InventoryLotJpaEntity il where il.inventoryLotId = :id")
     Optional<Long> findSectionIdById(@Param("id") Long inventoryLotId);
 
+    @Query("select distinct il.sectionId from InventoryLotJpaEntity il where il.inventoryLotId in :ids")
+    List<Long> findSectionIdsByIds(@Param("ids") Collection<Long> inventoryLotIds);
+
     @Query("select distinct il.lotId from InventoryLotJpaEntity il where il.inventoryLotId in :ids")
     List<Long> findLotIdsByIds(@Param("ids") Collection<Long> inventoryLotIds);
 

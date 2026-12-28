@@ -1,5 +1,7 @@
 package com.kb.wms.inventory.adapter.out.persistence;
 
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
@@ -81,44 +83,68 @@ public class InventorySkuSummaryRecorder {
      * 재고 행 하나의 차이를 SKU×창고 합계와 구역 합계에 모은다. {@code newRow}이면 차이가 0이어도 두 합계 행을
      * 만든다(그 창고·구역에 SKU 재고 행이 생겼다는 표시). 트랜잭션 밖이면 바로 반영한다.
      */
-    public void add(Long skuId, Long warehouseId, Long sectionId, Delta delta, boolean newRow) {
+    public void add(Long skuId, Long sectionId, Delta delta, boolean newRow) {
         if (delta.isZero() && !newRow) {
             return;
         }
-        Key key = new Key(skuId, warehouseId);
         SectionKey sectionKey = new SectionKey(sectionId, skuId);
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            Key key = new Key(skuId, findWarehouseIds(List.of(sectionId)).get(sectionId));
             apply(key, delta);
             applySection(sectionKey, delta);
             refreshLowStock(key, delta);
             return;
         }
-        Pending pending = pending();
-        pending.sku().merge(key, delta, Delta::plus);
-        pending.section().merge(sectionKey, delta, Delta::plus);
+        pending().merge(sectionKey, delta, Delta::plus);
     }
 
     /** 모아 둔 차이를 반영한다. 커밋 직전에 불리고, 롤백되는 테스트 트랜잭션에서 합계를 확인할 때도 직접 부른다. */
     public void applyPending() {
-        Pending pending = (Pending) TransactionSynchronizationManager.getResource(PENDING_KEY);
-        if (pending == null || pending.sku().isEmpty()) {
+        Map<SectionKey, Delta> pending = currentPending();
+        if (pending == null || pending.isEmpty()) {
             return;
         }
         // 다른 행의 변경을 먼저 내보내, 합계 행이 이 트랜잭션에서 마지막으로 잠기게 한다.
         entityManager.flush();
+        Map<Key, Delta> bySku = sumBySkuAndWarehouse(pending);
         // 안전 재고를 바꾸는 트랜잭션과 잠금 순서를 맞추려고 SKU 행을 합계보다 먼저 잠근다(ADR-040).
-        lowStockRecorder.lockSkus(pending.sku().keySet().stream().map(Key::skuId).distinct().toList());
-        pending.sku().forEach(this::apply);
-        pending.section().forEach(this::applySection);
-        pending.sku().forEach(this::refreshLowStock);
-        pending.sku().clear();
-        pending.section().clear();
+        lowStockRecorder.lockSkus(bySku.keySet().stream().map(Key::skuId).distinct().toList());
+        bySku.forEach(this::apply);
+        pending.forEach(this::applySection);
+        bySku.forEach(this::refreshLowStock);
+        pending.clear();
     }
 
-    private Pending pending() {
-        Pending pending = (Pending) TransactionSynchronizationManager.getResource(PENDING_KEY);
+    /** 구역별로 모은 차이를 SKU×창고로 합친다. 창고는 여기서 한 번에 조회해, 재고 행을 저장할 때마다 읽지 않는다. */
+    private Map<Key, Delta> sumBySkuAndWarehouse(Map<SectionKey, Delta> pending) {
+        Map<Long, Long> warehouseIds = findWarehouseIds(
+                pending.keySet().stream().map(SectionKey::sectionId).distinct().toList());
+        Map<Key, Delta> bySku = new TreeMap<>();
+        pending.forEach((key, delta) ->
+                bySku.merge(new Key(key.skuId(), warehouseIds.get(key.sectionId())), delta, Delta::plus));
+        return bySku;
+    }
+
+    private Map<Long, Long> findWarehouseIds(List<Long> sectionIds) {
+        String in = String.join(",", sectionIds.stream().map(id -> "?").toList());
+        Map<Long, Long> warehouseIds = new HashMap<>();
+        jdbcTemplate.query("select section_id, warehouse_id from warehouse_section where section_id in (" + in + ")",
+                rs -> {
+                    warehouseIds.put(rs.getLong(1), rs.getLong(2));
+                }, sectionIds.toArray());
+        return warehouseIds;
+    }
+
+    /** 트랜잭션 동안 구역×SKU별로 모은 차이. */
+    @SuppressWarnings("unchecked")
+    private static Map<SectionKey, Delta> currentPending() {
+        return (Map<SectionKey, Delta>) TransactionSynchronizationManager.getResource(PENDING_KEY);
+    }
+
+    private Map<SectionKey, Delta> pending() {
+        Map<SectionKey, Delta> pending = currentPending();
         if (pending == null) {
-            Pending created = new Pending(new TreeMap<>(), new TreeMap<>());
+            Map<SectionKey, Delta> created = new TreeMap<>();
             TransactionSynchronizationManager.bindResource(PENDING_KEY, created);
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override
@@ -188,10 +214,6 @@ public class InventorySkuSummaryRecorder {
     private int updateSection(SectionKey key, Delta d) {
         return jdbcTemplate.update(SECTION_UPDATE, d.total(), d.available(), d.allocated(), d.defective(),
                 key.sectionId(), key.skuId());
-    }
-
-    /** 트랜잭션 동안 모은 차이. 두 합계는 같은 재고 행 변경에서 나오므로 SKU×창고 쪽이 비면 구역 쪽도 비어 있다. */
-    private record Pending(Map<Key, Delta> sku, Map<SectionKey, Delta> section) {
     }
 
     record Key(Long skuId, Long warehouseId) implements Comparable<Key> {
