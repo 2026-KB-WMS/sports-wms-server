@@ -61,13 +61,36 @@ public class InventoryLowStockRecorder implements InventoryLowStockRepository {
             insert.append(" and w.warehouse_id = ?");
             args.add(warehouseId);
         }
-        // READ COMMITTED의 INSERT ... SELECT는 원본 행을 잠그지 않는다(ADR-046). SKU·창고 행을 직접 잠가, 창고 등록과
-        // 안전 재고 변경이 겹쳐도 서로의 변경을 놓치지 않게 한다. 테스트 DB(H2)는 이 구문이 없어 뺀다.
-        if (isMySql()) {
-            insert.append(" for share of s, w");
-        }
+        insert.append(sourceLockClause());
         jdbcTemplate.update(delete.toString(), args.toArray());
         jdbcTemplate.update(insert.toString(), args.toArray());
+    }
+
+    /**
+     * 재고 쪽이 합계를 반영한 뒤 (SKU, 창고)들의 부족 행을 묶어서 다시 계산한다. 영속성 컨텍스트는 합계를 반영하기 전에
+     * 이미 내보냈으므로 여기서 다시 flush하지 않는다.
+     */
+    void refreshAll(List<InventorySkuSummaryRecorder.Key> keys) {
+        List<Object[]> args = keys.stream().map(k -> new Object[] {k.skuId(), k.warehouseId()}).toList();
+        String delete = "delete from inventory_low_stock where sku_id = ? and warehouse_id = ?";
+        String insert = INSERT + " and s.sku_id = ? and w.warehouse_id = ?" + sourceLockClause();
+        if (args.size() < InventorySkuSummaryRecorder.MIN_BATCH_SIZE) {
+            args.forEach(arg -> {
+                jdbcTemplate.update(delete, arg);
+                jdbcTemplate.update(insert, arg);
+            });
+            return;
+        }
+        jdbcTemplate.batchUpdate(delete, args);
+        jdbcTemplate.batchUpdate(insert, args);
+    }
+
+    /**
+     * READ COMMITTED의 INSERT ... SELECT는 원본 행을 잠그지 않는다(ADR-046). SKU·창고 행을 직접 잠가, 창고 등록과
+     * 안전 재고 변경이 겹쳐도 서로의 변경을 놓치지 않게 한다. 테스트 DB(H2)는 이 구문이 없어 뺀다.
+     */
+    private String sourceLockClause() {
+        return isMySql() ? " for share of s, w" : "";
     }
 
     /** 합계를 반영하기 전에 SKU 행을 ID 순서로 잠근다. 상품 쪽의 안전 재고 변경과 잠금 순서를 맞춘다. */
