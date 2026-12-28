@@ -4,6 +4,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.kb.wms.common.documentno.DocumentNoIssuer;
@@ -116,6 +117,7 @@ public class InboundService implements InboundUseCase {
     }
 
     @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public CursorResult<InboundSummary> getInbounds(InboundSearchCondition condition, CursorCondition cursor,
                                                     AuthenticatedUser actor) {
         List<Long> scope = actor.warehouseScope(condition.warehouseId());

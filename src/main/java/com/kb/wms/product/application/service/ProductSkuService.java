@@ -13,6 +13,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.kb.wms.common.exception.BusinessException;
@@ -205,6 +206,7 @@ public class ProductSkuService implements ProductSkuUseCase {
     }
 
     @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public CursorResult<ProductSku> getSkus(ProductSkuSearchCondition condition, CursorCondition cursor) {
         if (condition.productId() != null && productRepository.findById(condition.productId()).isEmpty()) {
             throw new BusinessException(ProductErrorCode.PRODUCT_NOT_FOUND);
@@ -233,6 +235,7 @@ public class ProductSkuService implements ProductSkuUseCase {
 
     /** 점주에게는 판매 가능한(활성) SKU만 보이므로, isActive 필터가 무엇이든 활성 SKU로 고정한다. */
     @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public CursorResult<ProductSku> getSkus(ProductSkuSearchCondition condition, CursorCondition cursor,
                                             AuthenticatedUser actor) {
         if (actor.isStoreOwner()) {
