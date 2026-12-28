@@ -11,7 +11,7 @@
 - 쓰기는 SKU×창고 합계와 같은 자리에서 한다. `InventorySkuSummaryRecorder.add`가 재고 행 하나의 차이를 두 합계에 함께 모으고, 커밋 직전에 SKU×창고 합계 → 구역 합계 → 재고 부족 순서로 반영한다. 구역 합계는 (section_id, sku_id) 순서로 반영해 잠금 순서를 고정한다. 차이를 만드는 곳은 재고 행 저장(`InventoryLotPersistenceAdapter`)과 로트 가용 ↔ 비가용 전환(`LotPersistenceAdapter`) 두 곳뿐이다.
 - 목록 1단계는 합계 행에서 SKU ID를 정렬순으로 고르고, 2단계는 그 SKU의 합계 행만 읽는다. 수량 정렬은 합계 컬럼 정렬이 되어 커서 조건도 `where`에 붙는다(전에는 `having`).
 - 인덱스는 (section_id, sku_id) 유일 키와 (section_id, total_quantity, sku_id)다. 뒤의 것은 "구역에서 보유가 있는 행"을 테이블을 읽지 않고 고르고, 보유 합계 정렬에도 쓰인다.
-- 마이그레이션 V2가 테이블을 만들고 기존 재고 행으로 채운다(성능 DB 40만 행에서 12.8초). 성능 데이터 적재 뒤에는 `scripts/perf/rebuild_derived.sql`이 다시 만든다.
+- 마이그레이션 V2가 테이블을 만들고 기존 재고 행으로 채운다(성능 DB 40만 행에서 12.8초). 성능 데이터 적재 뒤에는 `scripts/perf/data/rebuild_derived.sql`이 다시 만든다.
 
 ## 근거
 - 성능 DB(구역 1개 1.46만 행), size=50, 1회 호출: 기본 정렬 0.20초 → 0.043초, 키워드 0.19초 → 0.049초, 보유 합계 정렬 0.19초 → 0.046초. 1단계 쿼리는 250ms → 37ms다.

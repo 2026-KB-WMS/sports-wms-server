@@ -43,3 +43,6 @@ github-labels.json
 
 ### Env ###
 .env
+
+### Python ###
+__pycache__/

@@ -24,6 +24,7 @@ import urllib.error
 import urllib.request
 from collections import Counter
 from contextlib import redirect_stdout
+from datetime import datetime, timedelta
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
@@ -31,6 +32,8 @@ import seed_mock_data as base  # noqa: E402
 from seed_mock_data import items_of, pw  # noqa: E402
 
 SEOUL = '서울 물류센터'
+# 서버가 지난 시각을 거부하므로 실행 시각 기준으로 만든다
+DELIVERY_AT = (datetime.now() + timedelta(days=3)).strftime('%Y-%m-%dT%H:%M:%S')
 
 
 def log(msg):
@@ -136,7 +139,7 @@ class Env:
     def store_order(self, sku, qty, owner=None):
         owner = owner or self.owner
         return self.api.post('/orders', {
-            'storeId': self.gangnam, 'requestedDeliveryAt': '2026-12-31T10:00:00',
+            'storeId': self.gangnam, 'requestedDeliveryAt': DELIVERY_AT,
             'note': 'S4', 'lines': [{'skuId': sku, 'requestedQuantity': qty}]}, owner)['storeOrderId']
 
     def approve_assign(self, order_id):
@@ -327,7 +330,7 @@ def s_4_9(env):
 def multi_line_order(env, skus, qty):
     """SKU마다 qty씩 요청하는 발주 한 건을 만든다."""
     return env.api.post('/orders', {
-        'storeId': env.gangnam, 'requestedDeliveryAt': '2026-12-31T10:00:00', 'note': 'S4',
+        'storeId': env.gangnam, 'requestedDeliveryAt': DELIVERY_AT, 'note': 'S4',
         'lines': [{'skuId': sku, 'requestedQuantity': qty} for sku in skus]}, env.owner)['storeOrderId']
 
 
@@ -433,7 +436,7 @@ def s_4_13(env):
         env.manager) for _ in range(n)])
 
     store = fire([lambda: env.client.request('POST', '/orders', {
-        'storeId': env.gangnam, 'requestedDeliveryAt': '2026-12-31T10:00:00', 'note': 'S4',
+        'storeId': env.gangnam, 'requestedDeliveryAt': DELIVERY_AT, 'note': 'S4',
         'lines': [{'skuId': sku, 'requestedQuantity': 1}]}, env.owner) for _ in range(n)])
 
     orders = []

@@ -1,7 +1,7 @@
 -- 성능 테스트용 SQL 대량 적재 3단계: 앱이 서비스 코드에서 맞추는 파생 데이터를 원본으로 다시 만든다.
 -- 개발 DB가 아닌 측정 전용 DB(wms_perf)에서만 실행한다. bulk_load_medium.sql, bulk_load_medium_orders.sql 뒤에 실행한다.
 --
---   docker exec -i wms-db mysql -uroot -p<비밀번호> wms_perf < scripts/perf/rebuild_derived.sql
+--   docker exec -i wms-db mysql -uroot -p<비밀번호> wms_perf < scripts/perf/data/rebuild_derived.sql
 --
 -- 왜 필요한가: DB를 새로 만들면 앱이 마이그레이션(V1__baseline.sql)을 먼저 적용해 빈 파생 테이블을 만든 뒤 적재한다.
 -- 적재 SQL은 서비스 코드를 거치지 않아 아래 파생 데이터가 비고, 목록이 틀린 결과를 빠르게 돌려준다.

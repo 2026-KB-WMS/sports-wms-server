@@ -2,7 +2,7 @@
 -- 개발 DB가 아닌 측정 전용 DB(wms_perf)에서만 실행한다. bulk_load_medium.sql(SKU·로트·재고·재고 이력) 뒤에 실행한다.
 -- 이 파일 다음에 rebuild_derived.sql로 파생 데이터(합계·로트 소속·재고 부족)를 다시 만든다.
 --
---   docker exec -i wms-db mysql -uroot -proot wms_perf < scripts/perf/bulk_load_medium_orders.sql
+--   docker exec -i wms-db mysql -uroot -p<비밀번호> wms_perf < scripts/perf/data/bulk_load_medium_orders.sql
 --
 -- 건수는 재고 이력 1천만 건 규모에 맞춘 가정이다(문서에 정해진 값이 없다). 이력 약 20건당 업무 1건, 업무 1건당 라인 2~3개.
 --   지점 발주 20만(라인 3개씩 60만) / 재고 배정 약 51만 / 출고 약 17만(라인은 배정당 1개) /

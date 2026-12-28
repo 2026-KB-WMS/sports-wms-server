@@ -6,8 +6,8 @@
 seed_mock_data.py의 함수를 그대로 쓴다.
 
 사용법 (서버가 http://localhost:8080 에서 실행 중이고 본사 관리자가 있어야 한다)
-    python scripts/perf/seed_perf_small.py
-    python scripts/perf/seed_perf_small.py --skus 500 --transactions 5000 --load-users 20
+    python scripts/perf/data/seed_perf_small.py
+    python scripts/perf/data/seed_perf_small.py --skus 500 --transactions 5000 --load-users 20
 
 만들어지는 것
     1) 기본 마스터 + 지점·점주 추가(seed_mock_data의 --bulk 마스터) + 합성 상품·SKU(--skus까지)
@@ -29,7 +29,7 @@ import time
 from datetime import datetime, timedelta
 
 sys.dont_write_bytecode = True
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 import seed_mock_data as base  # noqa: E402
 from seed_mock_data import items_of, log, pw  # noqa: E402
 
