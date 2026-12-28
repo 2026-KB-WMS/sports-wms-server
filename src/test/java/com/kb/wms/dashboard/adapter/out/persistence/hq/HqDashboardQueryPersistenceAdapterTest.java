@@ -160,6 +160,19 @@ class HqDashboardQueryPersistenceAdapterTest {
     }
 
     @Test
+    @DisplayName("전 창고 합산으로 안전 재고 미달인 SKU가 없으면 0, 여럿이면 그 수를 센다")
+    void lowStockSkuCount() {
+        // 재고가 없는 SKU는 모든 창고에서 부족하다
+        sku("F", 5L, ProductStatus.ACTIVE);
+        sku("G", 5L, ProductStatus.ACTIVE);
+        lowStockRecorder.refresh(null, null);
+        assertThat(repository.findInventoryTotals(OCT.atEndOfMonth()).lowStockSkuCount()).isEqualTo(3L);
+
+        em.createQuery("delete from InventoryLowStockJpaEntity").executeUpdate();
+        assertThat(repository.findInventoryTotals(OCT.atEndOfMonth()).lowStockSkuCount()).isZero();
+    }
+
+    @Test
     @DisplayName("유통기한 임박 기준일은 당일을 포함한다")
     void expiringLimitIsInclusive() {
         assertThat(repository.findInventoryTotals(LocalDate.of(2026, 11, 10)).expiringLotCount()).isEqualTo(2L);
@@ -187,9 +200,10 @@ class HqDashboardQueryPersistenceAdapterTest {
         assertThat(repository.findOutboundCompleted(YearMonth.of(2026, 9), null)).isEqualTo(new FlowCount(1L, 25L));
         assertThat(repository.findOutboundCompleted(OCT, w2)).isEqualTo(new FlowCount(1L, 15L));
         // 진행중은 창고별: PICKING은 할당 수량(w1 30), SHIPPED는 출고 수량(w2 12). READY·취소는 빠진다
-        assertThat(repository.findOutboundInProgressByWarehouse())
+        assertThat(repository.findOutboundInProgressByWarehouse(null))
                 .containsEntry(w1, new FlowCount(1L, 30L))
                 .containsEntry(w2, new FlowCount(1L, 12L));
+        assertThat(repository.findOutboundInProgressByWarehouse(w2)).containsOnly(Map.entry(w2, new FlowCount(1L, 12L)));
     }
 
     @Test
@@ -214,7 +228,7 @@ class HqDashboardQueryPersistenceAdapterTest {
         seedOutbounds();
 
         // 다른 테스트가 커밋해 둔 창고가 섞일 수 있어 이 테스트가 만든 창고만 본다
-        List<WarehouseDashboardRow> rows = repository.findWarehouseRows(OCT, repository.findOutboundInProgressByWarehouse())
+        List<WarehouseDashboardRow> rows = repository.findWarehouseRows(OCT, repository.findOutboundInProgressByWarehouse(null))
                 .stream()
                 .filter(row -> List.of(w1, w2, w3Inactive).contains(row.warehouseId()))
                 .toList();

@@ -39,8 +39,9 @@ public interface HqDashboardQueryRepository {
     /**
      * 창고별 출고 진행중(PICKING·PICKED·SHIPPED). 월과 무관한 현재 시점 전체이고, 진행중 출고가 있는 창고만 담는다.
      * 원본을 항목·할당과 조인해 무거우므로 한 요청에서 한 번만 불러 전체 합계와 창고별 비교에 함께 쓴다.
+     * {@code warehouseId}를 주면 그 창고만 집계한다.
      */
-    Map<Long, FlowCount> findOutboundInProgressByWarehouse();
+    Map<Long, FlowCount> findOutboundInProgressByWarehouse(Long warehouseId);
 
     /**
      * 요청 시각이 해당 월인 지점 발주의 상태별 건수. 건수가 있는 상태만 담는다(0건 상태 채우기는 서비스가 한다).
@@ -50,7 +51,7 @@ public interface HqDashboardQueryRepository {
     /**
      * 활성 창고 전체의 창고별 비교, 창고 ID 오름차순.
      *
-     * @param outboundInProgress {@link #findOutboundInProgressByWarehouse()} 결과. 출고 진행중 수량은 이 값을 쓴다
+     * @param outboundInProgress {@link #findOutboundInProgressByWarehouse(Long)} 결과. 출고 진행중 수량은 이 값을 쓴다
      */
     List<WarehouseDashboardRow> findWarehouseRows(YearMonth month, Map<Long, FlowCount> outboundInProgress);
 

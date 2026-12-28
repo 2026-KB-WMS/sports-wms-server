@@ -72,7 +72,7 @@ class HqDashboardCacheTest {
         cacheManager.getCacheNames().forEach(name -> cacheManager.getCache(name).clear());
         org.mockito.Mockito.reset(repository, transactionManager);
         when(repository.findInboundInProgress(any())).thenReturn(new FlowCount(0L, 0L));
-        when(repository.findOutboundInProgressByWarehouse()).thenReturn(Map.of());
+        when(repository.findOutboundInProgressByWarehouse(null)).thenReturn(Map.of());
         when(repository.findMonthlyCompleted(any(), any(), any())).thenReturn(List.of());
     }
 
@@ -82,17 +82,17 @@ class HqDashboardCacheTest {
         HqDashboardTrends first = useCase.getTrends(new HqTrendsQuery(3, null));
 
         assertThat(useCase.getTrends(new HqTrendsQuery(3, null))).isSameAs(first);
-        verify(repository, times(1)).findOutboundInProgressByWarehouse();
+        verify(repository, times(1)).findOutboundInProgressByWarehouse(null);
         verify(transactionManager, times(1)).getTransaction(any());
 
         useCase.getTrends(new HqTrendsQuery(3, 1L));
-        verify(repository, times(2)).findOutboundInProgressByWarehouse();
+        verify(repository, times(1)).findOutboundInProgressByWarehouse(1L);
     }
 
     @Test
     @DisplayName("동시에 들어온 같은 조회는 한 번만 계산한다")
     void computesOnceUnderConcurrency() throws Exception {
-        when(repository.findOutboundInProgressByWarehouse()).thenAnswer(invocation -> {
+        when(repository.findOutboundInProgressByWarehouse(null)).thenAnswer(invocation -> {
             Thread.sleep(200);
             return Map.of();
         });
@@ -107,7 +107,7 @@ class HqDashboardCacheTest {
                 future.get();
             }
         }
-        verify(repository, times(1)).findOutboundInProgressByWarehouse();
+        verify(repository, times(1)).findOutboundInProgressByWarehouse(null);
     }
 
     @Test
