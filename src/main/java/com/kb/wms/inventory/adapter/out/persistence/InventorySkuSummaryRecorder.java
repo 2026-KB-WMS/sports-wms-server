@@ -39,11 +39,11 @@ public class InventorySkuSummaryRecorder {
                 disposed_quantity = disposed_quantity + ?, expired_quantity = expired_quantity + ?
             where sku_id = ? and warehouse_id = ?""";
 
-    private static final String INSERT = """
+    private static final String INSERT_EMPTY = """
             insert into inventory_sku_summary
                 (sku_id, warehouse_id, total_quantity, available_quantity, allocated_quantity, defective_quantity,
                  sound_quantity, quarantined_quantity, disposed_quantity, expired_quantity)
-            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""";
+            values (?, ?, 0, 0, 0, 0, 0, 0, 0, 0)""";
 
     private static final String SECTION_UPDATE = """
             update inventory_section_summary
@@ -146,12 +146,24 @@ public class InventorySkuSummaryRecorder {
         if (update(key, d) > 0) {
             return;
         }
+        insertEmpty(key);
+        update(key, d);
+    }
+
+    /**
+     * 같은 (SKU, 창고)의 첫 재고가 다른 트랜잭션에서 동시에 생기면 그쪽이 만든 행을 그대로 쓴다.
+     * MySQL의 INSERT는 중복 키를 만나면 그 행에 공유 잠금을 남겨, 셋 이상이 겹치면 이어지는 UPDATE에서 데드락이 난다.
+     * ON DUPLICATE KEY UPDATE는 배타 잠금을 잡아 차례로 기다린다(#450). 테스트 DB(H2)는 이 구문이 없다.
+     */
+    private void insertEmpty(Key key) {
+        if (lowStockRecorder.isMySql()) {
+            jdbcTemplate.update(INSERT_EMPTY + " on duplicate key update sku_id = sku_id", key.skuId(), key.warehouseId());
+            return;
+        }
         try {
-            jdbcTemplate.update(INSERT, key.skuId(), key.warehouseId(), d.total(), d.available(), d.allocated(),
-                    d.defective(), d.sound(), d.quarantined(), d.disposed(), d.expired());
+            jdbcTemplate.update(INSERT_EMPTY, key.skuId(), key.warehouseId());
         } catch (DuplicateKeyException e) {
-            // 같은 (SKU, 창고)의 첫 재고가 다른 트랜잭션에서 동시에 생겨 그쪽이 먼저 행을 만들었다.
-            update(key, d);
+            // 이미 있는 행을 쓴다.
         }
     }
 
