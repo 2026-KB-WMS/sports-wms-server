@@ -2,8 +2,8 @@
 
 어디에 어떤 락이 걸려 있는지와, 락이 아닌 방식(유니크 제약)으로 막는 곳을 정리한다. 기술 결정의 배경은 [ADR-006](../adr/006-inventory-pessimistic-lock.md), 검증 계획은 [`scenario/performance.md`](../scenario/performance.md) S4에 있다.
 
-- 기준은 코드다(2026-11-15 `develop` 기준). 락을 추가·제거하면 이 문서를 같이 고친다.
-- 락 방식은 전부 JPA `@Lock(PESSIMISTIC_WRITE)`(`SELECT ... FOR UPDATE`)이다. 낙관적 락(`@Version`)은 쓰지 않는다.
+- 기준은 코드다(2026-11-15 `develop` 기준, 재고 잠금 순서와 합계 행은 2026-12-28에 갱신). 락을 추가·제거하면 이 문서를 같이 고친다.
+- 업무 행은 JPA `@Lock(PESSIMISTIC_WRITE)`(`SELECT ... FOR UPDATE`)로 잠근다. 합계 행은 `UPDATE`·`INSERT`가 거는 행 락에 맡기고, 재고 합계를 반영할 때의 SKU 행만 공유 잠금(`FOR SHARE`)이다(§1-1). 낙관적 락(`@Version`)은 쓰지 않는다.
 - 순서는 2026-11-15에 서비스 코드를 읽어 채웠다. 호출 체인 끝까지 따라가지 않은 곳은 "잠금 없이 조회" 정도로만 적었다.
 
 ## 1. 락으로 막는 곳
@@ -23,9 +23,9 @@
 | inbound | `InboundService` (입고 취소), `InboundInspectService` (검수) | 입고 1건만 (발주서·로트는 잠금 없이 조회) | - |
 | inbound | `PurchaseOrderService` (확정·취소 등 4곳) | 발주서, 라인 또는 공급사 주문 | 발주서 → 라인 / 발주서 → 공급사 주문 (입고는 존재 여부만 읽고 잠그지 않음) |
 | inventory | `InventoryStockService` (입고 반영) | 구역(ID 오름차순 일괄) → 로트(ID 오름차순 일괄) → 재고 행(섹션+로트 단건) | **구역 → 로트 → 재고** (§4-1, §4-1-2) |
-| inventory | `InventoryStockService` (예약·해제) | 예약: 로트(ID 오름차순 일괄) → 재고 여러 건(ID 오름차순 일괄). 해제: 재고만. 수용량을 바꾸지 않아 구역은 잠그지 않음(#378) | 로트 → 재고 (§4-1-2, [ADR-006](../adr/006-inventory-pessimistic-lock.md) 개정) |
-| inventory | `InventoryStockService` (출고 `ship`) | 구역(ID 오름차순) → 재고 여러 건(ID 오름차순 일괄) | 구역 → 재고 (입고 반영과 같은 순서) |
-| inventory | `InventoryAdjustmentService` | 구역 → 재고 1건 (수용량 증감) | 구역 → 재고 (#357에서 변경, §4-1) |
+| inventory | `InventoryStockService` (예약·해제) | 예약: 로트(ID 오름차순 일괄) → 재고 여러 건(ID 오름차순 일괄). 해제: 예약과 같음(#398). 수용량을 바꾸지 않아 구역은 잠그지 않음(#378) | 로트 → 재고 (§4-1-2, [ADR-006](../adr/006-inventory-pessimistic-lock.md) 개정) |
+| inventory | `InventoryStockService` (출고 `ship`) | 구역(ID 오름차순) → 로트(ID 오름차순 일괄) → 재고 여러 건(ID 오름차순 일괄) | 구역 → 로트 → 재고 (입고 반영과 같은 순서, 로트는 #398에서 추가) |
+| inventory | `InventoryAdjustmentService` | 구역 → 로트 → 재고 1건 (수용량 증감) | 구역 → 로트 → 재고 (#357에서 변경, 로트는 #398에서 추가, §4-1) |
 | inventory | `LotService` (상태 변경) | 로트 → 그 로트의 재고 행 전체(ID 오름차순) | 로트 → 재고 행 |
 | warehouse | `WarehouseSectionService` (등록) | 창고만 (상위 구역은 잠금 없이 조회) | - |
 | warehouse | `WarehouseSectionService` (수정·활성화) | 구역 → 창고 | 구역 → 창고 |
@@ -34,11 +34,28 @@
 | warehouse | `WarehouseService` (비활성화) | 소속 구역 전부(수용량 포트의 `lock`). 창고 행은 잠그지 않음 | - |
 | warehouse | `WarehouseSectionCapacityService` | 구역 1건 (적치·반출 시 수용량 증감) | - |
 | auth | `AuthService` (로그인), `UserService` (수정·비밀번호 변경) | 사용자 행 1건 | - |
-| product | `ProductCodeIssuer` | 브랜드 행 (상품 코드 발급 직렬화) | - |
+| product | `ProductCodeIssuer` | 브랜드 행, 브랜드+카테고리 채번 행 (상품 코드 발급 직렬화) | 브랜드 → 채번 행 |
 | common | `DocumentNoIssuer` (입고·발주·공급처 발주서·출고·지점 발주 번호) | 번호표 행 1건. 종류마다 행이 따로라 서로 기다리지 않는다([ADR-034](../adr/034-document-no-sequence.md)) | 각 흐름의 도메인 행 락 뒤, 저장 직전 |
 | common | `LocationCodeIssuer` | 위치 코드 시퀀스 행 | - |
 
-여러 행을 한 번에 잠글 때는 ID 오름차순으로 잠가 데드락을 피한다(재고 일괄, 할당 일괄).
+여러 행을 한 번에 잠글 때는 ID 오름차순으로 잠가 데드락을 피한다(구역·로트·재고·할당 일괄).
+
+### 1-1. 재고 잠금 순서와 합계 행
+
+재고 행을 바꾸는 모든 경로는 아래 순서를 지킨다. 경로마다 필요한 것만 잠근다([ADR-006](../adr/006-inventory-pessimistic-lock.md) 2026-12-15 개정).
+
+**구역 → 로트 → 재고 행 → (커밋 직전) SKU → SKU×창고 합계 → 구역 합계 → 재고 부족**
+
+| 대상 | 잠그는 곳 | 방식 |
+|---|---|---|
+| SKU 행 | `InventoryLowStockRecorder.lockSkus` | 공유 잠금(MySQL `FOR SHARE`, H2는 `FOR UPDATE`), ID 오름차순([ADR-040](../adr/040-inventory-low-stock-table.md)) |
+| `inventory_sku_summary` | `InventorySkuSummaryRecorder` | 변경분을 모아 (sku_id, warehouse_id) 순으로 반영([ADR-036](../adr/036-inventory-sku-summary.md)) |
+| `inventory_section_summary` | `InventorySkuSummaryRecorder` | (section_id, sku_id) 순으로 반영([ADR-041](../adr/041-inventory-section-summary.md)) |
+| `inventory_low_stock` | `InventoryLowStockRecorder` | 가용 수량이 바뀐 (SKU, 창고)를 지우고 다시 넣음([ADR-040](../adr/040-inventory-low-stock-table.md)) |
+
+- 로트를 먼저 잠그는 이유는 합계의 가용 수량을 셀 때 최신 로트 상태가 필요하기 때문이다.
+- 안전 재고처럼 SKU를 고치는 상품 쪽 경로도 SKU → 재고 부족 순서라 재고 쪽과 순환하지 않는다.
+- 월별 입고·출고 합계(`inbound_monthly_summary`, `outbound_monthly_summary`)는 입고 완료와 배송 완료 서비스의 마지막 쓰기다([ADR-042](../adr/042-monthly-flow-summary.md)). 입고 완료에서는 이 행 다음에 위의 커밋 직전 반영이 이어진다.
 
 ## 2. 락이 아닌 방식으로 막는 곳
 
@@ -59,6 +76,8 @@
 | `InitialHqAdminConcurrencyTest` | 초기 관리자 (유니크 제약) |
 | `InventoryLockOrderConcurrencyTest` | 출고 피킹 vs 재고 조정 락 순서, 동시 피킹 수량 유실 |
 | `InboundRegisterStaleReadTest` | 입고 등록 vs 발주 취소 (낡은 읽기) |
+| `AllocateLotStatusStaleReadTest` | 할당 vs 로트 격리 (낡은 읽기, §4-1-2) |
+| `DocumentNoIssuerConcurrencyTest` | 업무 번호 발급 |
 
 락은 있지만 위 목록에 전용 테스트가 없는 곳(창고·구역, 로트, 사용자 상태 변경, 코드 발급, 발주서 상태 변경)은 S4 대조 때 채운다.
 
@@ -67,6 +86,8 @@
 순환 락은 최대한 피한다. 아래는 코드를 읽어 찾은 후보와 재현 결과다.
 
 ### 4-1. 재고 조정만 재고 행 → 구역 순서였음 (재현 후 #357에서 수정)
+
+> #357 당시의 기록이다. 지금은 구역과 재고 행 사이에서 로트도 잠근다(#398, §1-1).
 
 | 경로 | 순서 |
 |---|---|
@@ -111,11 +132,11 @@
 - **입고.** 모든 경로가 발주서를 먼저 잠근다(입고 완료는 입고 → 발주서). 발주서 취소는 입고를 잠그지 않고 존재만 읽는다.
 - **구역 ↔ 창고.** 수정·활성화는 구역 → 창고, 등록·창고 수정은 창고만, 창고 비활성화는 구역만 잠가서 반대 순서 쌍이 없다.
 - **여러 행을 한 번에 잠글 때.** 재고, 할당, 구역, 공급사 주문은 ID 오름차순이다.
-- **할당·해제는 구역을 잠그지 않음 (#378).** `allocate`·`release`는 재고 행을 쥔 채 다른 락을 기다리지 않아 구역 → 재고 경로와 순환하지 않는다. 구역 잠금을 넣지 않기로 확정했다([ADR-006](../adr/006-inventory-pessimistic-lock.md) 개정). 할당은 #379부터 재고 행 앞에서 로트를 잠근다(§4-1-2).
+- **할당·해제는 구역을 잠그지 않음 (#378).** `allocate`·`release`는 재고 행을 쥔 채 다른 락을 기다리지 않아 구역 → 재고 경로와 순환하지 않는다. 구역 잠금을 넣지 않기로 확정했다([ADR-006](../adr/006-inventory-pessimistic-lock.md) 개정). 할당은 #379부터(§4-1-2), 해제는 #398부터 재고 행 앞에서 로트를 잠근다. 커밋 직전의 합계 행은 모든 경로에서 재고 행 뒤라 순환하지 않는다(§1-1).
 
 ### 4-3. 아직 안 본 것
 
-- 발주 헤더를 잠근 채 재고로 내려가는 출고 경로와, 다른 발주가 같은 재고를 잠그는 경로 사이의 교차. 출고 피킹은 구역 → 재고 순서라 4-1의 `adjust`를 제외하면 반대 순서 쌍은 찾지 못했다.
+- 발주 헤더를 잠근 채 재고로 내려가는 출고 경로와, 다른 발주가 같은 재고를 잠그는 경로 사이의 교차. 출고 피킹은 구역 → 로트 → 재고 순서라 4-1의 `adjust`를 제외하면 반대 순서 쌍은 찾지 못했다.
 - 창고 비활성화는 구역을 잠근 뒤 여러 도메인을 조회만 하는데, 조회 쪽이 락을 거는지는 확인하지 않았다.
 
 ### 4-4. 후속 검증 후보

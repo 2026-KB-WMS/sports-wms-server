@@ -96,10 +96,11 @@ sequenceDiagram
 
 재고·할당·발주처럼 수량이나 상태가 바뀌는 업무 행은 비관적 락(`SELECT ... FOR UPDATE`)으로 잠근다. 낙관적 락은 쓰지 않는다([ADR-006](adr/006-inventory-pessimistic-lock.md)).
 
-**재고 쪽 잠금 순서**: 구역 → 로트 → 재고 행 → (커밋 직전) SKU → SKU×창고 합계 → 구역 합계 → 재고 부족
+**재고 쪽 잠금 순서**: 구역 → 로트 → 재고 행 → (커밋 직전) SKU(공유 잠금) → SKU×창고 합계 → 구역 합계 → 재고 부족
 
 - 경로마다 필요한 것만 잠그되 순서는 지킨다. 여러 행은 ID 오름차순이다. 반대로 잠그면 데드락이 난다.
 - 출고·할당·발주 취소 경로는 지점 발주 헤더를 먼저 잠근 뒤 재고로 내려간다.
+- 서비스별 락 목록과 데드락 점검 기록은 [`performance/concurrency-locks.md`](performance/concurrency-locks.md)에 있다.
 - 업무 번호는 종류별 번호표 행을 잠가 발급한다([ADR-034](adr/034-document-no-sequence.md)).
 - 잠금 실패는 409 `LOCK_CONFLICT`이며, 같은 요청을 다시 보내면 성공할 수 있다([ADR-035](adr/035-lock-conflict-error-code.md)).
 - H2에서는 드러나지 않고 MySQL에서만 나는 문제가 있었다. 락을 바꾸면 MySQL에서도 확인한다([S4 결과](performance/s4-mysql-results.md)).
